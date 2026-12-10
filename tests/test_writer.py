@@ -13,9 +13,9 @@ from spin2k.sublattice import build_fm_ordering, build_indices_ordering
 from spin2k.writer import (
     KindSpec,
     render_ordering,
+    template_scf_guess_notices,
     validate_cp2k_text,
     write_rendered_orderings,
-    template_scf_guess_notices,
 )
 
 

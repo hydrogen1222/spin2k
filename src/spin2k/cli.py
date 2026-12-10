@@ -35,8 +35,8 @@ from spin2k.sublattice import (
 from spin2k.writer import (
     parse_element_kv_args,
     render_ordering,
-    write_rendered_orderings,
     template_scf_guess_notices,
+    write_rendered_orderings,
 )
 
 app = typer.Typer(

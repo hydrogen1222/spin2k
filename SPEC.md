@@ -65,24 +65,22 @@ CP2K 在生成 UKS 初猜时，对 `&ALPHA` 和 `&BETA` 分别基于“中性原
 * **反常基态与奇数亚层**：中性参考电子数 $N_{\text{neutral}}$ 必须遵循中性原子实际基态（例如 `Cr` 为 $3d^5 4s^1$、`Cu` 为 $3d^{10} 4s^1$、`Mn` 为 $3d^5 4s^2$）。由于公式中乘以 2，即便 $N_{\text{neutral}}$ 为奇数（如 `Mn` 的 $3d^5$），只要目标电子数为整数，算出的 `NEL` 依然是精确整数（如 $+5$ / $-5$）。
 * **配体离子支持**：在 `&BS` 模式下，允许可选地同时为配体（如 `O2-`：$2p^4 \to 3\alpha + 3\beta$，即 `ALPHA/BETA` 均填 `NEL +2, L 1, N 2`）生成 `&BS` 块，也可以通过参数关闭（仅对磁性金属设置 `&BS`）。
 
-### 3.3 \`MAGNETIZATION\` 模式的初猜规则
-* CP2K 的 \`KIND/MAGNETIZATION\` 是原子初始猜测参数：设置值为 $M$ 时，向 alpha 通道增加 $M/2$ 个电子，并从 beta 通道移除 $M/2$ 个电子。
+### 3.3 `MAGNETIZATION` 模式的初猜规则
+* CP2K 的 `KIND/MAGNETIZATION` 是原子初始猜测参数：设置值为 $M$ 时，向 alpha 通道增加 $M/2$ 个电子，并从 beta 通道移除 $M/2$ 个电子。
 * spin2k 对内置离子预设使用：
   $$\text{MAGNETIZATION} = \text{direction} \times M_{\text{true}}$$
   其中 $\text{direction} \in \{+1,-1,0\}$，$M_{\text{true}}$ 为预设中的未成对电子数。不执行中性原子最大未成对电子数截断。
 * 该值只用于构造原子初始猜测，不约束 SCF 收敛后的局域磁矩。
-* \`MAGNETIZATION\` 与 \`&BS\` 均依赖 \`SCF_GUESS ATOMIC\`。若模板显式指定其他 \`SCF_GUESS\`，程序应提示用户；\`RESTART\` 模式仅在没有可用重启文件、回退到原子初猜时才会使用这些设置。
-* 在 \`MAGNETIZATION\` 模式下，非磁性闭壳层配体（如 O、S、Cl）无需生成任何磁矩设置。
+* `MAGNETIZATION` 与 `&BS` 均依赖 `SCF_GUESS ATOMIC`。若模板显式指定其他 `SCF_GUESS`，程序应提示用户；`RESTART` 模式仅在没有可用重启文件、回退到原子初猜时才会使用这些设置。
+* 在 `MAGNETIZATION` 模式下，非磁性闭壳层配体（如 O、S、Cl）无需生成任何磁矩设置。
 
 ### 3.4 全局 `MULTIPLICITY` 与 `UKS` 规则
 * **计算公式**：
-  $$\text{MULTIPLICITY} = \left\vert{} \sum_{i \in \te### 3.4 全局 \`MULTIPLICITY\` 与 \`UKS\` 规则
-* **计算公式**：
   $$\text{MULTIPLICITY} = \left\vert{} \sum_{i \in \text{cell}} \text{direction}_i \times M_{\text{true}, i} \right\vert{} + 1$$
-* 全局 \`MULTIPLICITY\` 根据用户指定的离子预设和磁序方向计算，与 CP2K 初猜关键词的具体写法无关。
-  * 示例：铁磁（FM）$\text{Fe}_2\text{O}_3$（12 个 $\text{Fe}^{3+}$，18 个 $\text{O}^{2-}$），每个 Fe 使用 \`MAGNETIZATION +5\` 时，全局 \`MULTIPLICITY\` 为 $\vert{}12 \times 5\vert{} + 1 = 61$。
-  * 示例：反铁磁（AFM）$\text{Fe}_2\text{O}_3$（6 个 \`Fe_A\` 朝上 + 6 个 \`Fe_B\` 朝下），全局 \`MULTIPLICITY\` 为 $\vert{}6 \times 5 - 6 \times 5\vert{} + 1 = 1$。
-* 只要体系包含磁性原子，即使全局 \`MULTIPLICITY == 1\`（反铁磁开壳层单重态），\`&DFT\` 中也必须显式写入 \`UKS .TRUE.\`。
+* 全局 `MULTIPLICITY` 根据用户指定的离子预设和磁序方向计算，与 CP2K 初猜关键词的具体写法无关。
+  * 示例：铁磁（FM）$\text{Fe}_2\text{O}_3$（12 个 $\text{Fe}^{3+}$，18 个 $\text{O}^{2-}$），每个 Fe 使用 `MAGNETIZATION +5` 时，全局 `MULTIPLICITY` 为 $\vert{}12 \times 5\vert{} + 1 = 61$。
+  * 示例：反铁磁（AFM）$\text{Fe}_2\text{O}_3$（6 个 `Fe_A` 朝上 + 6 个 `Fe_B` 朝下），全局 `MULTIPLICITY` 为 $\vert{}6 \times 5 - 6 \times 5\vert{} + 1 = 1$。
+* 只要体系包含磁性原子，即使全局 `MULTIPLICITY == 1`（反铁磁开壳层单重态），`&DFT` 中也必须显式写入 `UKS .TRUE.`。
 
 ### 3.5 `&KIND` 别名与 `&COORD` 一致性
 * 不同自旋方向的同种元素必须拆分为不同别名（默认命名规范：`{El}_A` 表示自旋朝上、`{El}_B` 表示自旋朝下；若存在多价态或多亚晶格，可扩展为 `{El}_1_A` 等）。
@@ -187,7 +185,7 @@ spin2k generate Fe2O3.cif \
 ```
 
 ### 5.4 `spin2k list-ions`
-以 Rich 表格列出所有内置离子/配体预设、中性电子排布、目标占据、预设参考电子组态、目标占据和对应 `NEL`。
+以 Rich 表格列出所有内置离子/配体预设、中性参考电子组态、目标占据和对应 `NEL`。
 
 ---
 

@@ -187,7 +187,7 @@ def calculate_multiplicity(sites: Sequence[tuple[IonPreset, Direction]]) -> int:
     """Compute global CP2K MULTIPLICITY using true ion unpaired electrons.
 
     MULTIPLICITY = | sum_i (direction_i * M_true_i) | + 1
-    Always uses true_unpaired regardless of MAGNETIZATION neutral capping.
+    Uses the signed sum of the selected ion preset spins.
     """
     net_spin = 0
     for preset, direction in sites:
