@@ -206,7 +206,6 @@ def test_template_injection_with_basis_and_potential(tmp_path: Path) -> None:
     assert not (dirs[0] / "dft_spin.inc").exists()
 
 
-
 def test_template_scf_guess_notices() -> None:
     """Warn when a template bypasses the atomic initial guess used by spin2k."""
     assert template_scf_guess_notices(None) == ()

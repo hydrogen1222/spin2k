@@ -30,7 +30,7 @@ spin2k/
 ├── pyproject.toml
 ├── README.md
 ├── src/
-│   └── cp2k_spin/
+│   └── spin2k/
 │       ├── __init__.py
 │       ├── cli.py           # Typer 命令行入口
 │       ├── ions.py          # 中性原子参考电子排布与常用离子/配体预设库
