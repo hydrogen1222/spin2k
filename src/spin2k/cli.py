@@ -14,10 +14,9 @@ from rich.panel import Panel
 from rich.table import Table
 
 from spin2k import __version__
-from spin2k.calculator import BSResult, calculate_bs, calculate_magnetization
+from spin2k.calculator import BSResult, calculate_bs
 from spin2k.ions import (
     ION_PRESETS,
-    NEUTRAL_MAX_UNPAIRED,
     IonPreset,
     format_neutral_config,
     format_subshell,
@@ -37,6 +36,7 @@ from spin2k.writer import (
     parse_element_kv_args,
     render_ordering,
     write_rendered_orderings,
+    template_scf_guess_notices,
 )
 
 app = typer.Typer(
@@ -134,7 +134,7 @@ def list_ions(
         typer.Option("--metals-only", help="Show only transition-metal ion presets."),
     ] = False,
 ) -> None:
-    """List built-in ion/ligand presets, neutral references, MAGNETIZATION caps, and &BS NEL."""
+    """List built-in ion/ligand presets, reference configurations, and &BS NEL."""
     if ligands_only and metals_only:
         err_console.print("[red]Error:[/red] --ligands-only and --metals-only cannot both be set.")
         raise typer.Exit(code=1)
@@ -164,39 +164,22 @@ def list_ions(
     table.add_column("M", justify="right", no_wrap=True)
     table.add_column("Neutral", overflow="fold")
     table.add_column("Target (α/β)", overflow="fold")
-    table.add_column("Cap", justify="right", no_wrap=True)
     table.add_column("α NEL", justify="right", no_wrap=True)
     table.add_column("β NEL", justify="right", no_wrap=True)
 
     for preset in presets:
         bs_up = calculate_bs(preset, direction=1)
-        mag_up = calculate_magnetization(preset, direction=1, no_cap=False)
-        if preset.true_unpaired > 0:
-            cap_str = (
-                f"±{mag_up.applied_magnetization}*"
-                if mag_up.was_capped
-                else f"±{mag_up.applied_magnetization}"
-            )
-        else:
-            cap_str = "-"
-
         table.add_row(
             preset.name,
             preset.spin_state or "-",
             str(preset.true_unpaired),
             format_neutral_config(preset.neutral_shells),
             _format_target_summary(preset),
-            cap_str,
             BSResult.format_nel_list(bs_up.alpha_nel),
             BSResult.format_nel_list(bs_up.beta_nel),
         )
 
     console.print(table)
-    console.print(
-        "[dim]* Capped by neutral atomic max unpaired electrons "
-        f"(e.g., Fe={NEUTRAL_MAX_UNPAIRED['Fe']}, Co={NEUTRAL_MAX_UNPAIRED['Co']}). "
-        "Global MULTIPLICITY always uses True M.[/dim]"
-    )
 
 
 def _print_bs_table_and_block(bs_res: BSResult, title_label: str) -> None:
@@ -420,10 +403,6 @@ def generate(
         list[str] | None,
         typer.Option("--potential", help="GTH potentials, e.g. 'Fe=GTH-PBE-q16,O=GTH-PBE-q6'."),
     ] = None,
-    no_cap: Annotated[
-        bool,
-        typer.Option("--no-cap", help="Disable neutral-atom capping of MAGNETIZATION (advanced)."),
-    ] = False,
     max_orderings: Annotated[
         int,
         typer.Option(
@@ -550,27 +529,23 @@ def generate(
                 ion_map,
                 ligand_map,
                 mode=mode.value,  # type: ignore[arg-type]
-                no_cap=no_cap,
                 basis_map=basis_map,
                 potential_map=potential_map,
                 template_text=template_text,
             )
             for ord_obj in orderings
         ]
+        for notice in template_scf_guess_notices(template_text):
+            console.print(f"[yellow]WARNING:[/yellow] {notice}")
+
         written_dirs = write_rendered_orderings(rendered_list, out)
 
     except Exception as exc:
         err_console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    # Print INFO / WARNING messages after validation & rendering
-    printed_notices: set[str] = set()
+    # Print magnetic-ordering warnings after validation & rendering
     for rendered in rendered_list:
-        for notice in rendered.capping_notices:
-            if notice not in printed_notices:
-                printed_notices.add(notice)
-                console.print(f"[cyan]INFO:[/cyan] {notice}")
-
         unassigned = rendered.ordering.metadata.get("unassigned_magnetic_indices")
         if unassigned:
             console.print(

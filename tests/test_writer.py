@@ -15,6 +15,7 @@ from spin2k.writer import (
     render_ordering,
     validate_cp2k_text,
     write_rendered_orderings,
+    template_scf_guess_notices,
 )
 
 
@@ -28,8 +29,8 @@ def _make_hematite_structure() -> Structure:
     )
 
 
-def test_mag_capping_and_multiplicity_in_rendered_output(tmp_path: Path) -> None:
-    """Golden Test Case 5 (end-to-end): 12 Fe3+_HS + 18 O cell FM=61, AFM=1, capped +-4."""
+def test_magnetization_and_multiplicity_in_rendered_output(tmp_path: Path) -> None:
+    """12 Fe3+_HS + 18 O cell: FM=61, AFM=1, initial MAGNETIZATION is +-5."""
     struct = _make_hematite_structure()
     ion_map = {"Fe": get_ion_preset("Fe3+_HS")}
 
@@ -42,8 +43,8 @@ def test_mag_capping_and_multiplicity_in_rendered_output(tmp_path: Path) -> None
     assert fm_bs.multiplicity == 61
     assert "UKS .TRUE." in fm_mag.dft_spin_inc
     assert "MULTIPLICITY 61" in fm_mag.dft_spin_inc
-    assert "MAGNETIZATION +4" in fm_mag.subsys_spin_inc
-    assert len(fm_mag.capping_notices) == 1
+    assert "MAGNETIZATION +5" in fm_mag.subsys_spin_inc
+    assert fm_mag.summary_data["kinds"][0]["magnetization"]["value"] == 5
 
     # AFM case (6 up, 6 down) -> MULTIPLICITY 1 with UKS .TRUE.
     fe_idx = [i + 1 for i, s in enumerate(struct) if s.specie.symbol == "Fe"]
@@ -58,8 +59,8 @@ def test_mag_capping_and_multiplicity_in_rendered_output(tmp_path: Path) -> None
     assert afm_mag.uks is True
     assert "UKS .TRUE." in afm_mag.dft_spin_inc
     assert "MULTIPLICITY 1" in afm_mag.dft_spin_inc
-    assert "MAGNETIZATION +4" in afm_mag.subsys_spin_inc
-    assert "MAGNETIZATION -4" in afm_mag.subsys_spin_inc
+    assert "MAGNETIZATION +5" in afm_mag.subsys_spin_inc
+    assert "MAGNETIZATION -5" in afm_mag.subsys_spin_inc
 
     # Write files and verify directory structure
     dirs = write_rendered_orderings([fm_mag, afm_mag], tmp_path)
@@ -203,3 +204,25 @@ def test_template_injection_with_basis_and_potential(tmp_path: Path) -> None:
     dirs = write_rendered_orderings([rendered], tmp_path)
     assert (dirs[0] / "input.inp").exists()
     assert not (dirs[0] / "dft_spin.inc").exists()
+
+
+
+def test_template_scf_guess_notices() -> None:
+    """Warn when a template bypasses the atomic initial guess used by spin2k."""
+    assert template_scf_guess_notices(None) == ()
+    assert template_scf_guess_notices(
+        "&DFT\n  &SCF\n    SCF_GUESS ATOMIC\n  &END SCF\n&END DFT"
+    ) == ()
+
+    core_notice = template_scf_guess_notices(
+        "&DFT\n  &SCF\n    SCF_GUESS CORE ! bypass atomic guess\n  &END SCF\n&END DFT"
+    )
+    assert len(core_notice) == 1
+    assert "SCF_GUESS CORE" in core_notice[0]
+    assert "will not affect" in core_notice[0]
+
+    restart_notice = template_scf_guess_notices(
+        "&DFT\n  &SCF\n    SCF_GUESS RESTART\n  &END SCF\n&END DFT"
+    )
+    assert len(restart_notice) == 1
+    assert "falls back to the atomic initial guess" in restart_notice[0]

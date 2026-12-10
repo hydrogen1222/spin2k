@@ -78,25 +78,20 @@ def test_bs_anomalous_neutral_cr3() -> None:
     assert BSResult.format_nel_list(res.beta_nel) == "-5 -1"
 
 
-def test_mag_capping_and_multiplicity_values() -> None:
-    """Golden Test Case 5 (core math): capping on Fe3+_HS/Co3+_HS and global MULTIPLICITY."""
+def test_magnetization_and_multiplicity_values() -> None:
+    """MAGNETIZATION follows the selected ion spin; multiplicity uses the signed spin sum."""
     fe3 = get_ion_preset("Fe3+_HS")
     fe_up = calculate_magnetization(fe3, direction=1)
     fe_dn = calculate_magnetization(fe3, direction=-1)
-    assert fe_up.applied_magnetization == 4
-    assert fe_dn.applied_magnetization == -4
-    assert fe_up.was_capped is True
-
-    fe_nocap = calculate_magnetization(fe3, direction=1, no_cap=True)
-    assert fe_nocap.applied_magnetization == 5
-    assert fe_nocap.was_capped is False
+    assert fe_up.value == 5
+    assert fe_dn.value == -5
+    assert calculate_magnetization(fe3, direction=0).value == 0
 
     co3 = get_ion_preset("Co3+_HS")
     co_up = calculate_magnetization(co3, direction=1)
     co_dn = calculate_magnetization(co3, direction=-1)
-    assert co_up.applied_magnetization == 3
-    assert co_dn.applied_magnetization == -3
-    assert co_up.was_capped is True
+    assert co_up.value == 4
+    assert co_dn.value == -4
 
     o2 = get_ion_preset("O2-")
     fm_sites = [(fe3, 1)] * 12 + [(o2, 0)] * 18
@@ -116,7 +111,7 @@ def test_all_builtin_presets_self_check() -> None:
         assert up.alpha_nel == dn.beta_nel, name
         assert up.beta_nel == dn.alpha_nel, name
         mag = calculate_magnetization(preset, direction=1)
-        assert mag.applied_magnetization >= 0
+        assert mag.value == preset.true_unpaired
 
 
 def test_custom_bs_parser() -> None:

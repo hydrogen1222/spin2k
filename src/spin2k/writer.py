@@ -60,7 +60,36 @@ class RenderedOrdering:
     template_inp: str | None
     summary_data: dict[str, Any]
     summary_markdown: str
-    capping_notices: tuple[str, ...]
+
+
+def template_scf_guess_notices(template_text: str | None) -> tuple[str, ...]:
+    """Return actionable warnings when a CP2K template bypasses atomic spin guesses."""
+    if template_text is None:
+        return ()
+
+    values: list[str] = []
+    for raw_line in template_text.splitlines():
+        line = raw_line.split("!", 1)[0].split("#", 1)[0].strip()
+        match = re.match(r"^SCF_GUESS\s+(\S+)", line, re.IGNORECASE)
+        if match:
+            value = match.group(1).upper()
+            if value not in values:
+                values.append(value)
+
+    non_atomic = [value for value in values if value != "ATOMIC"]
+    if not non_atomic:
+        return ()
+    if "RESTART" in non_atomic:
+        return (
+            "Template sets SCF_GUESS RESTART. CP2K uses a restart guess when a restart "
+            "file is available; the generated MAGNETIZATION/&BS settings are used only "
+            "if CP2K falls back to the atomic initial guess.",
+        )
+    return (
+        f"Template sets SCF_GUESS {', '.join(non_atomic)}. CP2K's generated "
+        "MAGNETIZATION/&BS settings apply to SCF_GUESS ATOMIC and will not affect "
+        "this initial guess.",
+    )
 
 
 def parse_element_kv_args(entries: list[str] | None, flag_name: str) -> dict[str, str]:
@@ -93,11 +122,10 @@ def _build_kind_specs(
     ligand_map: dict[str, IonPreset],
     *,
     mode: GuessMode,
-    no_cap: bool,
     basis_map: dict[str, str],
     potential_map: dict[str, str],
-) -> tuple[list[KindSpec], list[str]]:
-    """Build ordered unique KindSpec entries and collect capping info notices."""
+) -> list[KindSpec]:
+    """Build ordered unique KIND entries for the selected CP2K guess mode."""
     if mode not in ("mag", "bs"):
         raise ValueError(f"Unsupported mode '{mode}'; expected 'mag' or 'bs'.")
 
@@ -109,8 +137,6 @@ def _build_kind_specs(
             ordered_aliases.append(site.alias)
 
     kinds: list[KindSpec] = []
-    notices: list[str] = []
-
     for alias in ordered_aliases:
         element, direction = seen_aliases[alias]
         basis_set = basis_map.get(element)
@@ -119,14 +145,6 @@ def _build_kind_specs(
         if element in ion_map and ion_map[element].true_unpaired > 0 and direction != 0:
             preset = ion_map[element]
             if mode == "mag":
-                mag_res = calculate_magnetization(preset, direction=direction, no_cap=no_cap)
-                if mag_res.was_capped:
-                    notices.append(
-                        f"{alias} ({preset.name}): true unpaired = {mag_res.true_unpaired} "
-                        f"exceeds neutral {element} max = {mag_res.neutral_max_unpaired}; "
-                        f"capped MAGNETIZATION to {mag_res.applied_magnetization:+d} "
-                        "(use --no-cap to override)."
-                    )
                 kinds.append(
                     KindSpec(
                         alias=alias,
@@ -135,12 +153,11 @@ def _build_kind_specs(
                         direction=direction,
                         basis_set=basis_set,
                         potential=potential,
-                        magnetization=mag_res,
+                        magnetization=calculate_magnetization(preset, direction=direction),
                         bs_result=None,
                     )
                 )
             else:
-                bs_res = calculate_bs(preset, direction=1 if direction > 0 else -1)
                 kinds.append(
                     KindSpec(
                         alias=alias,
@@ -150,12 +167,11 @@ def _build_kind_specs(
                         basis_set=basis_set,
                         potential=potential,
                         magnetization=None,
-                        bs_result=bs_res,
+                        bs_result=calculate_bs(preset, direction=1 if direction > 0 else -1),
                     )
                 )
         elif mode == "bs" and element in ligand_map:
             lig_preset = ligand_map[element]
-            bs_res = calculate_bs(lig_preset, direction=1)
             kinds.append(
                 KindSpec(
                     alias=alias,
@@ -165,11 +181,10 @@ def _build_kind_specs(
                     basis_set=basis_set,
                     potential=potential,
                     magnetization=None,
-                    bs_result=bs_res,
+                    bs_result=calculate_bs(lig_preset, direction=1),
                 )
             )
         else:
-            # Closed-shell / unassigned element: no MAGNETIZATION or &BS
             kinds.append(
                 KindSpec(
                     alias=alias,
@@ -183,7 +198,7 @@ def _build_kind_specs(
                 )
             )
 
-    return kinds, notices
+    return kinds
 
 
 def _render_cell_block(ordering: MagneticOrdering, indent: str = "") -> list[str]:
@@ -226,8 +241,8 @@ def _render_kind_block(kind: KindSpec, indent: str = "") -> list[str]:
         f"{pad}BASIS_SET {basis_val}",
         f"{pad}POTENTIAL {pot_val}",
     ]
-    if kind.magnetization is not None and kind.magnetization.applied_magnetization != 0:
-        lines.append(f"{pad}MAGNETIZATION {kind.magnetization.applied_magnetization:+d}")
+    if kind.magnetization is not None and kind.magnetization.value != 0:
+        lines.append(f"{pad}MAGNETIZATION {kind.magnetization.value:+d}")
     elif kind.bs_result is not None:
         lines.extend(kind.bs_result.render_bs_lines(indent=pad))
 
@@ -381,7 +396,6 @@ def _build_summary(
     multiplicity: int,
     uks: bool,
     kinds: list[KindSpec],
-    capping_notices: list[str],
 ) -> tuple[dict[str, Any], str]:
     kind_records: list[dict[str, Any]] = []
     for kind in kinds:
@@ -393,12 +407,7 @@ def _build_summary(
             "true_unpaired": kind.preset.true_unpaired if kind.preset else 0,
         }
         if kind.magnetization is not None:
-            rec["magnetization"] = {
-                "raw": kind.magnetization.raw_magnetization,
-                "applied": kind.magnetization.applied_magnetization,
-                "neutral_max_unpaired": kind.magnetization.neutral_max_unpaired,
-                "was_capped": kind.magnetization.was_capped,
-            }
+            rec["magnetization"] = {"value": kind.magnetization.value}
         if kind.bs_result is not None:
             rec["bs"] = {
                 "alpha": {
@@ -452,7 +461,6 @@ def _build_summary(
         "uks": uks,
         "multiplicity": multiplicity,
         "metadata": ordering.metadata,
-        "capping_notices": capping_notices,
         "kinds": kind_records,
         "sites": site_records,
     }
@@ -466,13 +474,6 @@ def _build_summary(
         f"- **Global MULTIPLICITY**: `{multiplicity}` (computed from true ion unpaired spins)",
         "",
     ]
-    if capping_notices:
-        md_lines.append("## MAGNETIZATION Capping Notices")
-        md_lines.append("")
-        for msg in capping_notices:
-            md_lines.append(f"- {msg}")
-        md_lines.append("")
-
     md_lines.append("## `&KIND` Summary")
     md_lines.append("")
     md_lines.append("| Alias | Element | Preset | Direction | True Unpaired | Configuration |")
@@ -484,7 +485,7 @@ def _build_summary(
         preset_str = kind.preset.name if kind.preset else "-"
         true_u = str(kind.preset.true_unpaired) if kind.preset else "0"
         if kind.magnetization is not None:
-            cfg = f"`MAGNETIZATION {kind.magnetization.applied_magnetization:+d}`"
+            cfg = f"`MAGNETIZATION {kind.magnetization.value:+d}`"
         elif kind.bs_result is not None:
             a_str = BSResult.format_nel_list(kind.bs_result.alpha_nel)
             b_str = BSResult.format_nel_list(kind.bs_result.beta_nel)
@@ -538,7 +539,6 @@ def render_ordering(
     ligand_map: dict[str, IonPreset] | None = None,
     *,
     mode: GuessMode = "mag",
-    no_cap: bool = False,
     basis_map: dict[str, str] | None = None,
     potential_map: dict[str, str] | None = None,
     template_text: str | None = None,
@@ -557,12 +557,11 @@ def render_ordering(
     uks = requires_uks(site_presets_and_dirs)
     uks_str = ".TRUE." if uks else ".FALSE."
 
-    kinds, capping_notices = _build_kind_specs(
+    kinds = _build_kind_specs(
         ordering,
         ion_map,
         lig_map,
         mode=mode,
-        no_cap=no_cap,
         basis_map=b_map,
         potential_map=p_map,
     )
@@ -603,7 +602,7 @@ def render_ordering(
         validate_cp2k_text(template_inp, expect_uks=uks)
 
     summary_data, summary_markdown = _build_summary(
-        ordering, mode, multiplicity, uks, kinds, capping_notices
+        ordering, mode, multiplicity, uks, kinds
     )
 
     return RenderedOrdering(
@@ -617,7 +616,6 @@ def render_ordering(
         template_inp=template_inp,
         summary_data=summary_data,
         summary_markdown=summary_markdown,
-        capping_notices=tuple(capping_notices),
     )
 
 

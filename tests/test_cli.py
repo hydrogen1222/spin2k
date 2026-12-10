@@ -18,6 +18,7 @@ def test_cli_list_ions_and_calc_bs() -> None:
     assert "Fe3+_HS" in res_list.stdout
     assert "O2-" in res_list.stdout
     assert "Cr3+" in res_list.stdout
+    assert "Cap" not in res_list.stdout
 
     res_fe = runner.invoke(app, ["calc-bs", "Fe3+_HS", "--both"])
     assert res_fe.exit_code == 0
@@ -72,3 +73,4 @@ def test_cli_inspect_and_generate(tmp_path: Path) -> None:
     assert "AFM_1" in res_gen.stdout
     assert (out_dir / "FM" / "dft_spin.inc").exists()
     assert (out_dir / "AFM_1" / "subsys_spin.inc").exists()
+    assert "MAGNETIZATION +5" in (out_dir / "FM" / "subsys_spin.inc").read_text(encoding="utf-8")
