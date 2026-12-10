@@ -71,20 +71,6 @@ NEUTRAL_VALENCE_CONFIGS: dict[str, dict[Subshell, int]] = {
 }
 
 
-def _hund_unpaired(shells: dict[Subshell, int]) -> int:
-    total = 0
-    for (_, l_num), electrons in shells.items():
-        max_orb = 2 * l_num + 1
-        total += min(electrons, 2 * max_orb - electrons)
-    return total
-
-
-# Max unpaired electrons achievable on the neutral atom ground state (caps MAGNETIZATION).
-NEUTRAL_MAX_UNPAIRED: dict[str, int] = {
-    el: _hund_unpaired(shells) for el, shells in NEUTRAL_VALENCE_CONFIGS.items()
-}
-
-
 def format_subshell(subshell: Subshell) -> str:
     """Format (n, l) as e.g. '3d' or '4s'."""
     n_num, l_num = subshell

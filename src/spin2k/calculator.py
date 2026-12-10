@@ -1,4 +1,4 @@
-"""Pure-Python CP2K spin calculation engine (&BS NEL, MAGNETIZATION capping, MULTIPLICITY)."""
+"""Pure-Python CP2K spin calculation engine (&BS NEL, MAGNETIZATION, MULTIPLICITY)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from spin2k.ions import NEUTRAL_MAX_UNPAIRED, IonPreset, format_subshell
+from spin2k.ions import IonPreset, format_subshell
 
 Direction = Literal[1, -1, 0]
 SpinDirection = Literal[1, -1]
@@ -88,16 +88,11 @@ class BSResult:
 
 @dataclass(frozen=True)
 class MagnetizationResult:
-    """Calculated MAGNETIZATION value with neutral-atom cap tracking."""
+    """CP2K initial atomic magnetization derived from an ion preset."""
 
     preset: IonPreset
     direction: Direction
-    true_unpaired: int
-    neutral_max_unpaired: int
-    raw_magnetization: int
-    applied_magnetization: int
-    was_capped: bool
-    no_cap: bool
+    value: int
 
 
 def calculate_bs(preset: IonPreset, direction: SpinDirection = 1) -> BSResult:
@@ -171,48 +166,20 @@ def calculate_bs(preset: IonPreset, direction: SpinDirection = 1) -> BSResult:
 def calculate_magnetization(
     preset: IonPreset,
     direction: Direction = 1,
-    no_cap: bool = False,
 ) -> MagnetizationResult:
-    """Compute CP2K MAGNETIZATION value, capped by neutral atomic max unpaired electrons."""
+    """Return the signed spin polarization for CP2K's atomic initial guess.
+
+    CP2K's KIND/MAGNETIZATION keyword adds M/2 alpha electrons and removes
+    M/2 beta electrons from the atomic initial guess. It is an initial-guess
+    parameter, not a constraint on the converged local magnetic moment.
+    """
     if direction not in (1, -1, 0):
         raise ValueError(f"direction must be +1, -1, or 0, got {direction}.")
-
-    neutral_max = NEUTRAL_MAX_UNPAIRED.get(preset.element)
-    if neutral_max is None:
-        raise ValueError(
-            f"Missing neutral max unpaired electrons entry for element '{preset.element}'."
-        )
-
-    true_unpaired = preset.true_unpaired
-    if direction == 0 or true_unpaired == 0:
-        return MagnetizationResult(
-            preset=preset,
-            direction=direction,
-            true_unpaired=true_unpaired,
-            neutral_max_unpaired=neutral_max,
-            raw_magnetization=0,
-            applied_magnetization=0,
-            was_capped=False,
-            no_cap=no_cap,
-        )
-
-    raw_mag = direction * true_unpaired
-    if not no_cap and true_unpaired > neutral_max:
-        applied_mag = direction * neutral_max
-        was_capped = True
-    else:
-        applied_mag = raw_mag
-        was_capped = False
 
     return MagnetizationResult(
         preset=preset,
         direction=direction,
-        true_unpaired=true_unpaired,
-        neutral_max_unpaired=neutral_max,
-        raw_magnetization=raw_mag,
-        applied_magnetization=applied_mag,
-        was_capped=was_capped,
-        no_cap=no_cap,
+        value=direction * preset.true_unpaired,
     )
 
 
@@ -220,7 +187,7 @@ def calculate_multiplicity(sites: Sequence[tuple[IonPreset, Direction]]) -> int:
     """Compute global CP2K MULTIPLICITY using true ion unpaired electrons.
 
     MULTIPLICITY = | sum_i (direction_i * M_true_i) | + 1
-    Always uses true_unpaired regardless of MAGNETIZATION neutral capping.
+    Uses the signed sum of the selected ion preset spins.
     """
     net_spin = 0
     for preset, direction in sites:

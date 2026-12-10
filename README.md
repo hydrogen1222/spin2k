@@ -7,18 +7,26 @@ It replaces manual periodic-table electron counting, ferromagnetic/antiferromagn
 ## Features
 
 - **Automatic Magnetic Sublattice Splitting** (`enumerate`, `fm`, `axis-layers`, `indices`)
-  - Uses `pymatgen.analysis.magnetism.MagneticStructureEnumerator` when `enumlib` is available, with a built-in exact space-group symmetry fallback enumerator when `enum.x` is not installed.
+  - Uses `pymatgen.analysis.magnetism.MagneticStructureEnumerator` when available; otherwise uses a built-in symmetry-aware candidate generator. Generated orderings are starting guesses, not an exhaustive list or a prediction of the magnetic ground state.
   - Periodic boundary wrap-around layer clustering along `a`/`b`/`c` (`axis-layers`).
   - 1-based (GaussView/VESTA/Multiwfn-aligned) or 0-based explicit atom index selection with range syntax (`1,3,5,28-30`).
 - **Dual CP2K Guess Modes**
-  - `MAGNETIZATION` mode (`--mode mag`, default): automatically caps initial atomic magnetization at the neutral atom's maximum unpaired electrons (e.g., $\text{Fe}^{3+}$ $5 \to \pm 4$, $\text{Co}^{3+}$ $4 \to \pm 3$) with clear `INFO` notices and optional `--no-cap`.
+  - `MAGNETIZATION` mode (`--mode mag`, default): uses the signed spin-only value from the selected ion preset (e.g., high-spin $\text{Fe}^{3+}$ gives $\pm 5$) as CP2K's atomic initial-guess polarization. No neutral-atom cap is applied.
   - `&BS` mode (`--mode bs`): exact integer `NEL` calculation from ground-state neutral reference configurations (including anomalous ground states like $\text{Cr}$ $3d^5 4s^1$ and $\text{Cu}$ $3d^{10} 4s^1$), built-in self-check identity $(N_{\text{neutral}} + \text{NEL})/2 = N_{\text{target}}$, plus optional closed-shell ligand `&BS` blocks (`O2-`, `S2-`, `F-`, `Cl-`, `N3-`, etc.).
 - **Physics & Syntax Guardrails**
   - Enforces strict mutual exclusivity between `MAGNETIZATION` and `&BS` within every `&KIND`.
-  - Always computes global `MULTIPLICITY` from the **true** unpaired ion spins (not capped neutral `MAGNETIZATION`).
+  - Computes global `MULTIPLICITY` from the signed spin assignments in the selected ion presets.
   - Always emits `UKS .TRUE.` when magnetic atoms are present, including antiferromagnetic open-shell singlets (`MULTIPLICITY 1`).
-  - Always emits `ELEMENT <El>` inside every renamed `&KIND` block and verifies 100% consistency with `&COORD`.
+  - Always emits `ELEMENT <El>` inside every renamed `&KIND` block and checks consistency with `&COORD`.
 - **Modular Output**: `@INCLUDE`-ready CP2K fragments (`dft_spin.inc` / `subsys_spin.inc`), template injection (`--template`), and detailed `summary.json` / `summary.md` reports.
+
+## CP2K initial-guess behavior
+
+Both `MAGNETIZATION` and `&BS` configure CP2K's **atomic initial guess**. They do not constrain the converged local magnetic moments. The generated settings therefore require `SCF_GUESS ATOMIC` (the CP2K default). If a template selects another guess, spin2k prints a warning; with `SCF_GUESS RESTART`, the atomic guess is used only when no restart guess is available.
+
+CP2K defines `MAGNETIZATION M` as adding `M/2` alpha electrons and removing `M/2` beta electrons from the atomic guess. Built-in presets use `direction × true_unpaired` as a convenient spin-only starting value. The value is not capped by a neutral-atom Hund-rule maximum.
+
+For `&BS`, spin2k calculates the `NEL` changes from the neutral valence-shell reference configuration shown in `list-ions` and the generated summary. Check that this reference is consistent with the atomic configuration used by the selected CP2K pseudopotential / `ELEC_CONF`.
 
 ## Installation
 
