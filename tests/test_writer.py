@@ -147,6 +147,27 @@ def test_mutual_exclusivity_and_element_tag(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="without matching &KIND"):
         validate_cp2k_text(bad_missing_kind)
 
+    # CP2K aborts on "&END BS" while &BETA is still open
+    bad_unclosed_beta = """
+    UKS .TRUE.
+    &KIND Fe_A
+      ELEMENT Fe
+      &BS
+        &ALPHA
+          NEL +4 -2
+          L 2 0
+          N 3 4
+        &END ALPHA
+        &BETA
+          NEL -6 -2
+          L 2 0
+          N 3 4
+      &END BS
+    &END KIND
+    """
+    with pytest.raises(AssertionError, match="closes section &BETA"):
+        validate_cp2k_text(bad_unclosed_beta)
+
     # KindSpec constructor also rejects coexistence
     from spin2k.calculator import calculate_bs, calculate_magnetization
 

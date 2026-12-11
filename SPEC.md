@@ -64,6 +64,8 @@ CP2K 在生成 UKS 初猜时，对 `&ALPHA` 和 `&BETA` 分别基于“中性原
 * **反铁磁相反自旋（Spin-Down）处理**：将目标电子数中的 $N_{\text{target}, \alpha}$ 与 $N_{\text{target}, \beta}$ 互换即可（等价于将 `&ALPHA` 与 `&BETA` 块的 `NEL` 列表互换）。
 * **反常基态与奇数亚层**：中性参考电子数 $N_{\text{neutral}}$ 必须遵循中性原子实际基态（例如 `Cr` 为 $3d^5 4s^1$、`Cu` 为 $3d^{10} 4s^1$、`Mn` 为 $3d^5 4s^2$）。由于公式中乘以 2，即便 $N_{\text{neutral}}$ 为奇数（如 `Mn` 的 $3d^5$），只要目标电子数为整数，算出的 `NEL` 依然是精确整数（如 $+5$ / $-5$）。
 * **配体离子支持**：在 `&BS` 模式下，允许可选地同时为配体（如 `O2-`：$2p^4 \to 3\alpha + 3\beta$，即 `ALPHA/BETA` 均填 `NEL +2, L 1, N 2`）生成 `&BS` 块，也可以通过参数关闭（仅对磁性金属设置 `&BS`）。
+* **中性参考与赝势一致**：CP2K 实际使用赝势文件头的 `elec_conf` 作为中性参考。内置表与 `GTH_POTENTIALS` 一致；`POTENTIAL_UZH` 中 Cr（q14：$3d^4 4s^2$）、Cu（q11：$3d^9 4s^2$）不同，需在文档中提示。
+* **语法**：每个 `&ALPHA`/`&BETA` 必须以对应的 `&END ALPHA`/`&END BETA` 结束，渲染后的文本需通过节配对校验（CP2K 遇到不匹配的 `&END` 会直接终止）。
 
 ### 3.3 `MAGNETIZATION` 模式的初猜规则
 * CP2K 的 `KIND/MAGNETIZATION` 是原子初始猜测参数：设置值为 $M$ 时，向 alpha 通道增加 $M/2$ 个电子，并从 beta 通道移除 $M/2$ 个电子。
@@ -72,6 +74,7 @@ CP2K 在生成 UKS 初猜时，对 `&ALPHA` 和 `&BETA` 分别基于“中性原
   其中 $\text{direction} \in \{+1,-1,0\}$，$M_{\text{true}}$ 为预设中的未成对电子数。不执行中性原子最大未成对电子数截断。
 * 该值只用于构造原子初始猜测，不约束 SCF 收敛后的局域磁矩。
 * `MAGNETIZATION` 与 `&BS` 均依赖 `SCF_GUESS ATOMIC`。若模板显式指定其他 `SCF_GUESS`，程序应提示用户；`RESTART` 模式仅在没有可用重启文件、回退到原子初猜时才会使用这些设置。
+* CP2K 按 s→p→d→f 顺序，把 $\pm M/2$ 放进中性参考中第一个“电子数与空穴数都大于 $|M|/2$”的未满壳层。若该壳层不是预设中携带自旋的壳层（如 `Cu2+` 落在 4s），程序应提示改用 `&BS`；若找不到这样的壳层，CP2K 会报错。
 * 在 `MAGNETIZATION` 模式下，非磁性闭壳层配体（如 O、S、Cl）无需生成任何磁矩设置。
 
 ### 3.4 全局 `MULTIPLICITY` 与 `UKS` 规则

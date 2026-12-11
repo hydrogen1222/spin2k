@@ -112,6 +112,11 @@ def parse_element_kv_args(entries: list[str] | None, flag_name: str) -> dict[str
             if not el_clean or not val_clean:
                 raise ValueError(f"Empty element or value in {flag_name} entry '{item}'.")
             element = el_clean[0].upper() + el_clean[1:].lower()
+            if element in mapping:
+                raise ValueError(
+                    f"{flag_name} given twice for element '{element}' "
+                    f"('{mapping[element]}' and '{val_clean}'); one value per element."
+                )
             mapping[element] = val_clean
     return mapping
 
@@ -276,6 +281,23 @@ def validate_cp2k_text(
 
     lines = [_strip_comment(ln) for ln in combined.splitlines()]
     clean_lines = [ln for ln in lines if ln]
+
+    # Every &SECTION must be closed by a matching &END [SECTION]; CP2K aborts otherwise.
+    open_sections: list[str] = []
+    for ln in clean_lines:
+        if not ln.startswith("&"):
+            continue
+        tokens = ln.upper().split()
+        if tokens[0] == "&END":
+            if not open_sections:
+                raise AssertionError(f"Unmatched '{ln}' without an open section.")
+            current = open_sections.pop()
+            if len(tokens) > 1 and tokens[-1] != current:
+                raise AssertionError(f"'{ln}' closes section &{current}; CP2K will abort.")
+        else:
+            open_sections.append(tokens[0][1:])
+    if open_sections:
+        raise AssertionError(f"Unclosed CP2K section(s): {', '.join(open_sections)}.")
 
     if expect_uks and not any(re.match(r"^UKS\s+\.TRUE\.$", ln, re.I) for ln in clean_lines):
         raise AssertionError(

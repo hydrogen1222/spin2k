@@ -82,6 +82,7 @@ class BSResult:
             f"{pad2}NEL {self.format_nel_list(self.beta_nel)}",
             f"{pad2}L {l_str}",
             f"{pad2}N {n_str}",
+            f"{pad1}&END BETA",
             f"{indent}&END BS",
         ]
 
@@ -181,6 +182,22 @@ def calculate_magnetization(
         direction=direction,
         value=direction * preset.true_unpaired,
     )
+
+
+def magnetization_shell(preset: IonPreset) -> tuple[int, int] | None:
+    """Return the (n, l) subshell where CP2K puts MAGNETIZATION for this preset, or None.
+
+    Mirrors CP2K's atomic guess: scanning l = s, p, d, f, the first partially filled
+    neutral subshell with more than |M|/2 electrons and more than |M|/2 holes receives
+    +M/2 alpha and -M/2 beta electrons. None means CP2K cannot impose the value.
+    """
+    half = preset.true_unpaired / 2
+    for l_num in range(4):
+        capacity = 2 * (2 * l_num + 1)
+        for (n_num, l_sub), occ in sorted(preset.neutral_shells.items()):
+            if l_sub == l_num and 0 < occ < capacity and occ > half and capacity - occ > half:
+                return (n_num, l_num)
+    return None
 
 
 def calculate_multiplicity(sites: Sequence[tuple[IonPreset, Direction]]) -> int:

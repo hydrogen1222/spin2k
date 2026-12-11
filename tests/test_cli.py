@@ -75,3 +75,29 @@ def test_cli_inspect_and_generate(tmp_path: Path) -> None:
     assert (out_dir / "AFM_1" / "subsys_spin.inc").exists()
     fm_subsys = (out_dir / "FM" / "subsys_spin.inc").read_text(encoding="utf-8")
     assert "MAGNETIZATION +5" in fm_subsys
+
+
+def test_cli_generate_guards(tmp_path: Path) -> None:
+    lat = Lattice.cubic(4.2)
+    struct = Structure(lat, ["Cu", "O"], [[0, 0, 0], [0.5, 0.5, 0.5]])
+    cif_path = tmp_path / "CuO.cif"
+    struct.to(filename=str(cif_path))
+
+    # Same element given twice in --ion is an error, not a silent overwrite
+    res_dup = runner.invoke(
+        app,
+        ["generate", str(cif_path), "--ion", "Cu=Cu2+", "--ion", "Cu=Cu+", "-s", "fm",
+         "-o", str(tmp_path / "dup")],
+    )
+    assert res_dup.exit_code == 1
+    assert "given twice" in " ".join(res_dup.output.split())
+
+    # Cu2+ in mag mode: CP2K would put MAGNETIZATION into 4s of the 3d10 4s1 reference
+    res_cu = runner.invoke(
+        app,
+        ["generate", str(cif_path), "--ion", "Cu=Cu2+", "-s", "fm", "-m", "mag",
+         "-o", str(tmp_path / "cu")],
+    )
+    assert res_cu.exit_code == 0
+    text = " ".join(res_cu.output.split())
+    assert "CP2K puts MAGNETIZATION into 4s, not 3d" in text

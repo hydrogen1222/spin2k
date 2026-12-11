@@ -9,6 +9,7 @@ from spin2k.calculator import (
     calculate_bs,
     calculate_magnetization,
     calculate_multiplicity,
+    magnetization_shell,
     requires_uks,
 )
 from spin2k.ions import ION_PRESETS, get_ion_preset, parse_custom_bs
@@ -43,6 +44,21 @@ def test_bs_fe3_hs_up_and_down() -> None:
     assert fe_a.beta_n == (3, 4)
     assert BSResult.format_nel_list(fe_a.alpha_nel) == "+4 -2"
     assert BSResult.format_nel_list(fe_a.beta_nel) == "-6 -2"
+
+    assert fe_a.render_bs_lines() == [
+        "&BS",
+        "  &ALPHA",
+        "    NEL +4 -2",
+        "    L 2 0",
+        "    N 3 4",
+        "  &END ALPHA",
+        "  &BETA",
+        "    NEL -6 -2",
+        "    L 2 0",
+        "    N 3 4",
+        "  &END BETA",
+        "&END BS",
+    ]
 
     fe_b = calculate_bs(preset, direction=-1)
     assert fe_b.alpha_nel == (-6, -2)
@@ -134,3 +150,11 @@ def test_custom_bs_parser() -> None:
 
     with pytest.raises(ValueError, match="Physically invalid subshell"):
         parse_custom_bs("Fe:2d=5/0")
+
+
+def test_magnetization_shell_follows_cp2k_rule() -> None:
+    """CP2K fills the first open shell (s before d) that can take +-M/2."""
+    assert magnetization_shell(get_ion_preset("Fe3+_HS")) == (3, 2)
+    assert magnetization_shell(get_ion_preset("Cr3+")) == (3, 2)
+    assert magnetization_shell(get_ion_preset("Cu2+")) == (4, 0)
+    assert magnetization_shell(get_ion_preset("Mo5+")) == (5, 0)

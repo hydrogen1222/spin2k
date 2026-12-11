@@ -14,7 +14,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from spin2k import __version__
-from spin2k.calculator import BSResult, calculate_bs
+from spin2k.calculator import BSResult, calculate_bs, magnetization_shell
 from spin2k.ions import (
     ION_PRESETS,
     IonPreset,
@@ -351,6 +351,29 @@ def inspect_cmd(
     console.print(f"[dim]Displayed {len(sites)} of {len(obj)} total sites.[/dim]")
 
 
+def _magnetization_shell_notices(ion_map: dict[str, IonPreset]) -> list[str]:
+    """Warn when CP2K would place MAGNETIZATION outside the preset's spin-carrying shells."""
+    notices: list[str] = []
+    for preset in ion_map.values():
+        if preset.true_unpaired == 0:
+            continue
+        spin_shells = {s for s, (a, b) in preset.target_up_shells.items() if a != b}
+        target = magnetization_shell(preset)
+        neutral = format_neutral_config(preset.neutral_shells)
+        if target is None:
+            notices.append(
+                f"{preset.name}: CP2K cannot impose MAGNETIZATION {preset.true_unpaired} on a "
+                f"neutral {neutral} atom and will abort. Use --mode bs."
+            )
+        elif target not in spin_shells:
+            wanted = ", ".join(format_subshell(s) for s in sorted(spin_shells))
+            notices.append(
+                f"{preset.name}: with a neutral {neutral} reference, CP2K puts MAGNETIZATION "
+                f"into {format_subshell(target)}, not {wanted}. Consider --mode bs."
+            )
+    return notices
+
+
 @app.command("generate")
 def generate(
     structure_file: Annotated[
@@ -537,6 +560,9 @@ def generate(
         ]
         for notice in template_scf_guess_notices(template_text):
             console.print(f"[yellow]WARNING:[/yellow] {notice}")
+        if mode == ModeChoice.mag:
+            for notice in _magnetization_shell_notices(ion_map):
+                console.print(f"[yellow]WARNING:[/yellow] {notice}")
 
         written_dirs = write_rendered_orderings(rendered_list, out)
 
