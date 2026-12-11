@@ -278,7 +278,7 @@ def get_ion_preset(name: str) -> IonPreset:
         if preset_name.lower().startswith(lowered.rstrip("+-0123456789_"))
     ]
     hint = f" Did you mean one of: {', '.join(suggestions)}?" if suggestions else ""
-    raise KeyError(f"Unknown ion preset '{name}'.{hint} Run 'spin2k list-ions' to inspect presets.")
+    raise KeyError(f"Unknown ion preset '{name}'.{hint} Run 'spin2k --list' to see all presets.")
 
 
 def parse_custom_bs(spec: str) -> IonPreset:

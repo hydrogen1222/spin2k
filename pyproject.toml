@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.scripts]
-spin2k = "spin2k.cli:main"
+spin2k = "spin2k.cli:run"
 
 [dependency-groups]
 dev = [

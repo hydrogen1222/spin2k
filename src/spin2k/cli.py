@@ -1,4 +1,10 @@
-"""spin2k command line: CP2K &BS initial-guess blocks."""
+"""spin2k: CP2K &BS initial-guess blocks.
+
+    spin2k Fe3+_HS                          print the &BS blocks
+    spin2k POSCAR Fe3+_HS                   all Fe spin up      -> spin_bs.inc
+    spin2k POSCAR Fe3+_HS --down 7-12       Fe 7-12 spin down, other Fe up
+    spin2k --list                           show all ion presets
+"""
 
 from __future__ import annotations
 
@@ -21,12 +27,7 @@ from spin2k.ions import (
     parse_custom_bs,
 )
 
-app = typer.Typer(
-    name="spin2k",
-    help="Generate CP2K &BS initial-guess blocks for spin-polarized (UKS) calculations.",
-    no_args_is_help=True,
-    add_completion=False,
-)
+app = typer.Typer(add_completion=False, no_args_is_help=True)
 console = Console()
 
 _RANGE_RE = re.compile(r"^(\d+)(?:-(\d+))?$")
@@ -40,25 +41,19 @@ def parse_indices(spec: str) -> list[int]:
             continue
         match = _RANGE_RE.match(tok)
         if not match:
-            raise ValueError(f"Bad atom index '{tok}'; use e.g. '1,3,5-8'.")
+            raise ValueError(f"Bad atom number '{tok}'; use e.g. '7-12' or '2,5,9'.")
         start, end = int(match.group(1)), int(match.group(2) or match.group(1))
         if start < 1 or end < start:
-            raise ValueError(f"Bad atom index range '{tok}' (1-based, start <= end).")
+            raise ValueError(f"Bad atom range '{tok}'.")
         out.extend(range(start, end + 1))
     if len(out) != len(set(out)):
-        raise ValueError(f"Duplicate atom index in '{spec}'.")
+        raise ValueError(f"Atom number repeated in '{spec}'.")
     return out
 
 
-def parse_ion(entry: str) -> IonPreset:
-    """'Fe=Fe3+_HS' (built-in preset) or 'Fe=3d=5/0,4s=0/0' (custom spin-up occupations)."""
-    if "=" not in entry:
-        raise ValueError(f"Bad --ion '{entry}'; use e.g. Fe=Fe3+_HS or 'Fe=3d=5/0,4s=0/0'.")
-    element, value = (part.strip() for part in entry.split("=", 1))
-    preset = parse_custom_bs(f"{element}:{value}") if "=" in value else get_ion_preset(value)
-    if preset.element.lower() != element.lower():
-        raise ValueError(f"--ion {entry}: preset '{preset.name}' is for {preset.element}.")
-    return preset
+def parse_ion(token: str) -> IonPreset:
+    """'Fe3+_HS' (built-in preset) or 'Fe:3d=5/0,4s=0/0' (custom spin-up occupations)."""
+    return parse_custom_bs(token) if ":" in token else get_ion_preset(token)
 
 
 def build_bs_input(
@@ -104,128 +99,124 @@ def build_bs_input(
     return "\n".join(lines) + "\n", mult
 
 
-@app.command("list-ions")
-def list_ions(
-    element: Annotated[
-        str | None, typer.Option("--element", "-e", help="Only this element, e.g. Fe.")
-    ] = None,
-) -> None:
-    """List built-in presets: neutral reference, spin-up target and NEL."""
+def print_presets() -> None:
+    """Table of all built-in presets."""
     table = Table("Preset", "Unpaired", "Neutral", "Spin-up target (α/β)", "NEL α", "NEL β")
     for preset in ION_PRESETS.values():
-        if element and preset.element.lower() != element.lower():
-            continue
         shells = bs_shells(preset, 1)
         targets = sorted(preset.target_up_shells.items())
-        target = " ".join(f"{format_subshell(sh)}={a}/{b}" for sh, (a, b) in targets)
         table.add_row(
             preset.name,
             str(preset.true_unpaired),
             format_neutral_config(preset.neutral_shells),
-            target,
+            " ".join(f"{format_subshell(sh)}={a}/{b}" for sh, (a, b) in targets),
             format_nel(s.nel_alpha for s in shells),
             format_nel(s.nel_beta for s in shells),
         )
     console.print(table)
 
 
-@app.command("bs")
-def bs_cmd(
-    ion: Annotated[
-        str, typer.Argument(help="Preset, e.g. Fe3+_HS, or custom 'Fe:3d=5/0,4s=0/0'.")
-    ],
-) -> None:
-    """Print the &BS block for a spin-up and a spin-down atom (no structure needed)."""
-    try:
-        preset = parse_custom_bs(ion) if ":" in ion else get_ion_preset(ion)
-    except (KeyError, ValueError) as exc:
-        typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
-
-    neutral = format_neutral_config(preset.neutral_shells)
-    typer.echo(f"! {preset.name}: neutral {neutral}, {preset.true_unpaired} unpaired")
-    spins = [(1, "spin up"), (-1, "spin down")] if preset.true_unpaired else [(1, "closed shell")]
-    for spin, title in spins:
-        typer.echo(f"! {title}")
-        typer.echo("\n".join(render_bs(preset, spin)))
+def print_blocks(presets: list[IonPreset]) -> None:
+    """Print the spin-up and spin-down &BS blocks of each preset."""
+    for preset in presets:
+        neutral = format_neutral_config(preset.neutral_shells)
+        typer.echo(f"! {preset.name}: neutral {neutral}, {preset.true_unpaired} unpaired")
+        spins = [(1, "spin up"), (-1, "spin down")] if preset.true_unpaired else [(1, "")]
+        for spin, title in spins:
+            if title:
+                typer.echo(f"! {title}")
+            typer.echo("\n".join(render_bs(preset, spin)))
 
 
-@app.command("generate")
-def generate(
-    structure_file: Annotated[Path, typer.Argument(help="CIF, POSCAR/CONTCAR, ...")],
-    ion: Annotated[
-        list[str] | None,
-        typer.Option("--ion", help="Element=preset, e.g. Fe=Fe3+_HS (repeat for more elements)."),
-    ] = None,
-    up: Annotated[str, typer.Option("--up", help="Spin-up atom numbers, e.g. '1-6'.")] = "",
-    down: Annotated[str, typer.Option("--down", help="Spin-down atom numbers.")] = "",
-    out: Annotated[Path, typer.Option("--out", "-o", help="Output file.")] = Path("spin_bs.inc"),
-) -> None:
-    """Write &COORD and &KIND/&BS blocks. Atom numbers are 1-based, in file order.
-
-    Without --up/--down all magnetic atoms are spin up (ferromagnetic).
-    """
+def write_structure(structure_file: Path, presets: list[IonPreset], down: str, out: Path) -> None:
+    """Assign spins and write the &COORD/&KIND file."""
     from pymatgen.core import Structure
 
+    by_element: dict[str, IonPreset] = {}
+    for preset in presets:
+        if preset.element in by_element:
+            raise ValueError(f"Two presets for {preset.element}; give one per element.")
+        by_element[preset.element] = preset
+    magnetic = {el for el, p in by_element.items() if p.true_unpaired > 0}
+    if not magnetic:
+        raise ValueError("Give a magnetic ion, e.g. spin2k POSCAR Fe3+_HS")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # pymatgen CIF rounding notices
+        structure = Structure.from_file(structure_file)
+    elements = [site.specie.symbol for site in structure]
+    absent = magnetic - set(elements)
+    if absent:
+        raise ValueError(f"{', '.join(sorted(absent))} not found in {structure_file}.")
+
+    down_idx = parse_indices(down)
+    for i in down_idx:
+        if not 1 <= i <= len(structure):
+            raise ValueError(f"Atom {i} does not exist (structure has {len(structure)} atoms).")
+        if elements[i - 1] not in magnetic:
+            raise ValueError(f"Atom {i} is {elements[i - 1]}, not a magnetic ion.")
+    spins = {i: 1 for i, el in enumerate(elements, start=1) if el in magnetic}
+    spins.update({i: -1 for i in down_idx})
+
+    text, mult = build_bs_input(structure, by_element, spins, structure_file.name)
+    out.write_text(text, encoding="utf-8")
+
+    table = Table("Atom", "Spin", "Fractional coords")
+    for i, spin in spins.items():
+        frac = "  ".join(f"{v:.4f}" for v in structure[i - 1].frac_coords)
+        table.add_row(f"{elements[i - 1]} {i}", "up" if spin > 0 else "down", frac)
+    console.print(table)
+    console.print(f"MULTIPLICITY {mult}. Wrote {out}", highlight=False)
+
+
+@app.command()
+def main(
+    args: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[STRUCTURE] ION...",
+            help="Optional structure file, then ion presets such as Fe3+_HS or O2-.",
+            show_default=False,
+        ),
+    ] = None,
+    down: Annotated[
+        str, typer.Option("--down", help="Spin-down atoms, e.g. '7-12'. All others are up.")
+    ] = "",
+    out: Annotated[Path, typer.Option("--out", "-o", help="Output file.")] = Path("spin_bs.inc"),
+    show_list: Annotated[bool, typer.Option("--list", help="Show all ion presets.")] = False,
+) -> None:
+    """CP2K &BS initial guess.
+
+    spin2k Fe3+_HS: print the &BS blocks.
+    spin2k POSCAR Fe3+_HS --down 7-12: write spin_bs.inc with Fe 7-12 spin down.
+    """
+    if show_list:
+        print_presets()
+        return
+    args = args or []
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # pymatgen CIF rounding notices
-            structure = Structure.from_file(structure_file)
-        presets: dict[str, IonPreset] = {}
-        for entry in ion or []:
-            preset = parse_ion(entry)
-            if preset.element in presets:
-                raise ValueError(f"--ion given twice for {preset.element}.")
-            presets[preset.element] = preset
-        magnetic = {el for el, p in presets.items() if p.true_unpaired > 0}
-        if not magnetic:
-            raise ValueError("Give at least one magnetic ion, e.g. --ion Fe=Fe3+_HS.")
-
-        elements = [site.specie.symbol for site in structure]
-        absent = magnetic - set(elements)
-        if absent:
-            raise ValueError(f"{', '.join(sorted(absent))} not found in {structure_file}.")
-        mag_idx = [i for i, el in enumerate(elements, start=1) if el in magnetic]
-
-        up_idx, down_idx = parse_indices(up), parse_indices(down)
-        if not up_idx and not down_idx:
-            up_idx = mag_idx
-        both = sorted(set(up_idx) & set(down_idx))
-        if both:
-            raise ValueError(f"Atoms {both} are in both --up and --down.")
-        for i in up_idx + down_idx:
-            if not 1 <= i <= len(structure):
-                raise ValueError(f"Atom {i} is out of range (1-{len(structure)}).")
-            if elements[i - 1] not in magnetic:
-                raise ValueError(f"Atom {i} is {elements[i - 1]}, not a magnetic ion.")
-        missing = sorted(set(mag_idx) - set(up_idx) - set(down_idx))
-        if missing:
-            raise ValueError(f"Magnetic atoms {missing} are in neither --up nor --down.")
-
-        spins = {i: 1 for i in up_idx} | {i: -1 for i in down_idx}
-        text, mult = build_bs_input(structure, presets, spins, structure_file.name)
-        out.write_text(text, encoding="utf-8")
-    except (OSError, KeyError, ValueError) as exc:
+        if args and Path(args[0]).is_file():
+            if len(args) < 2:
+                raise ValueError("Give the ion after the structure, e.g. spin2k POSCAR Fe3+_HS")
+            write_structure(Path(args[0]), [parse_ion(t) for t in args[1:]], down, out)
+        elif args:
+            if down:
+                raise ValueError(f"--down needs a structure file; '{args[0]}' is not a file.")
+            print_blocks([parse_ion(t) for t in args])
+        else:
+            raise ValueError("Nothing to do. Try: spin2k Fe3+_HS   or   spin2k --list")
+    except (OSError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-
-    table = Table("Atom", "Kind", "Fractional coords")
-    for i in mag_idx:
-        label = f"{elements[i - 1]}_{'up' if spins[i] > 0 else 'down'}"
-        frac = "  ".join(f"{v:.4f}" for v in structure[i - 1].frac_coords)
-        table.add_row(str(i), label, frac)
-    console.print(table)
-    n_up = sum(1 for s in spins.values() if s > 0)
-    console.print(
-        f"{n_up} up / {len(spins) - n_up} down, MULTIPLICITY {mult}. Wrote {out}",
-        highlight=False,
-    )
+    except KeyError as exc:
+        typer.echo(f"Error: {exc.args[0]}", err=True)
+        raise typer.Exit(code=1) from exc
 
 
-def main() -> None:
-    """CLI entrypoint."""
+def run() -> None:
+    """Console-script entrypoint."""
     app()
 
 
 if __name__ == "__main__":
-    main()
+    run()

@@ -4,8 +4,17 @@
 
 小脚本：只生成 CP2K 的 `&BS` 原子初猜。不处理 `MAGNETIZATION`、基组/赝势、输入模板，也不自动枚举磁序。
 
-输入：结构文件、磁性离子预设（`--ion Fe=Fe3+_HS`）、自旋朝上/朝下的原子编号（`--up`/`--down`，1-based，按文件顺序）。
-输出：改名后的 `&COORD`（`SCALED .TRUE.`，标签 `Fe_up`/`Fe_down`）、每个标签一个 `&KIND`（只含 `ELEMENT` 和 `&BS`），以及头部注释中的 `MULTIPLICITY`。
+用法（单一命令，无子命令）：
+
+```text
+spin2k Fe3+_HS                      打印朝上、朝下两个 &BS 块
+spin2k POSCAR Fe3+_HS               全部 Fe 朝上，写 spin_bs.inc
+spin2k POSCAR Fe3+_HS --down 7-12   7-12 号 Fe 朝下，其余 Fe 朝上
+spin2k --list                       列出全部离子预设
+```
+
+第一个参数是已存在的文件时视为结构文件，其后的参数都是离子预设（`Fe3+_HS`、`O2-`，或自定义 `Fe:3d=5/0,4s=0/0`）。
+输出：改名后的 `&COORD`（`SCALED .TRUE.`，标签 `Fe_up`/`Fe_down`）、每个标签一个 `&KIND`（只含 `ELEMENT` 和 `&BS`），头部注释给出 `MULTIPLICITY`。
 
 ## 代码结构
 
@@ -13,7 +22,7 @@
 src/spin2k/
 ├── ions.py   # 中性参考组态表、离子预设、自定义占据解析
 ├── bs.py     # NEL 计算、&BS 渲染、MULTIPLICITY
-└── cli.py    # list-ions / bs / generate
+└── cli.py    # 单一命令：打印 &BS / 写结构文件 / --list
 ```
 
 ## 物理规则
@@ -27,9 +36,8 @@ src/spin2k/
 
 ## 校验
 
-- `--up`、`--down` 不重叠、不越界，只能选磁性元素的原子。
-- 给了 `--up`/`--down` 时，磁性元素的每个原子都必须被指定；都不给时全部朝上（FM）。
-- 同一元素不能给两次 `--ion`。
+- `--down` 的编号不能重复、不能越界，只能选磁性元素的原子；未列出的磁性原子一律朝上。
+- 同一元素只能给一个预设；结构模式下至少要有一个磁性离子。
 
 ## 必须通过的测试
 

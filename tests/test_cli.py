@@ -23,6 +23,10 @@ def hematite(tmp_path: Path) -> Path:
     return path
 
 
+def _run(*args: str):
+    return runner.invoke(app, [str(a) for a in args])
+
+
 def _balanced(text: str) -> bool:
     stack: list[str] = []
     for line in text.splitlines():
@@ -43,21 +47,23 @@ def test_parse_indices() -> None:
         parse_indices("1,1")
 
 
-def test_bs_and_list_ions() -> None:
-    res = runner.invoke(app, ["bs", "Fe3+_HS"])
+def test_print_blocks_and_list() -> None:
+    res = _run("Fe3+_HS")
     assert res.exit_code == 0
     assert res.stdout.count("&END BETA") == 2
     assert "NEL +4 -2" in res.stdout and "NEL -6 -2" in res.stdout
-    assert runner.invoke(app, ["list-ions", "-e", "Fe"]).exit_code == 0
+    assert _run("--list").exit_code == 0
 
 
-def test_generate_afm(hematite: Path, tmp_path: Path) -> None:
+def test_unknown_preset_suggests() -> None:
+    res = _run("Fe3+")
+    assert res.exit_code == 1
+    assert "Fe3+_HS" in res.output
+
+
+def test_afm(hematite: Path, tmp_path: Path) -> None:
     out = tmp_path / "afm.inc"
-    res = runner.invoke(
-        app,
-        ["generate", str(hematite), "--ion", "Fe=Fe3+_HS", "--ion", "O=O2-",
-         "--up", "1-6", "--down", "7-12", "-o", str(out)],
-    )
+    res = _run(hematite, "Fe3+_HS", "O2-", "--down", "7-12", "-o", out)
     assert res.exit_code == 0, res.output
     text = out.read_text()
     assert "MULTIPLICITY 1" in text
@@ -67,35 +73,38 @@ def test_generate_afm(hematite: Path, tmp_path: Path) -> None:
     assert _balanced(text)
 
 
-def test_generate_fm_default(hematite: Path, tmp_path: Path) -> None:
+def test_fm_without_down(hematite: Path, tmp_path: Path) -> None:
     out = tmp_path / "fm.inc"
-    res = runner.invoke(app, ["generate", str(hematite), "--ion", "Fe=Fe3+_HS", "-o", str(out)])
+    res = _run(hematite, "Fe3+_HS", "-o", out)
     assert res.exit_code == 0, res.output
     text = out.read_text()
     assert "MULTIPLICITY 61" in text and "&KIND Fe_down" not in text
 
 
+def test_custom_occupation(hematite: Path, tmp_path: Path) -> None:
+    out = tmp_path / "custom.inc"
+    res = _run(hematite, "Fe:3d=5/0,4s=0/0", "-o", out)
+    assert res.exit_code == 0, res.output
+    assert "NEL +4 -2" in out.read_text()
+
+
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["--up", "1-6", "--down", "6-12"], "both --up and --down"),
-        (["--up", "1-6", "--down", "7-11"], "neither --up nor --down"),
-        (["--up", "1-6", "--down", "7-12,13"], "not a magnetic ion"),
-        (["--ion", "Fe=Fe2+_HS"], "given twice"),
+        (["Fe3+_HS", "--down", "13"], "not a magnetic ion"),
+        (["Fe3+_HS", "--down", "31"], "does not exist"),
+        (["Fe3+_HS", "Fe2+_HS"], "Two presets for Fe"),
+        (["O2-"], "Give a magnetic ion"),
+        ([], "Give the ion after the structure"),
     ],
 )
-def test_generate_errors(hematite: Path, tmp_path: Path, args: list[str], message: str) -> None:
-    res = runner.invoke(
-        app, ["generate", str(hematite), "--ion", "Fe=Fe3+_HS", *args, "-o", str(tmp_path / "x")]
-    )
+def test_errors(hematite: Path, tmp_path: Path, args: list[str], message: str) -> None:
+    res = _run(hematite, *args, "-o", tmp_path / "x")
     assert res.exit_code == 1
     assert message in " ".join(res.output.split())
 
 
-def test_generate_custom_occupation(hematite: Path, tmp_path: Path) -> None:
-    out = tmp_path / "custom.inc"
-    res = runner.invoke(
-        app, ["generate", str(hematite), "--ion", "Fe=3d=5/0,4s=0/0", "-o", str(out)]
-    )
-    assert res.exit_code == 0, res.output
-    assert "NEL +4 -2" in out.read_text()
+def test_down_needs_structure() -> None:
+    res = _run("Fe3+_HS", "--down", "1")
+    assert res.exit_code == 1
+    assert "needs a structure file" in res.output
