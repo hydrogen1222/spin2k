@@ -7,19 +7,19 @@
 用法（单一命令，无子命令）：
 
 ```text
-spin2k POSCAR Co4+_LS               spin_bs/ 下写全部朝上 + 若干有上有下的排法，每种一个文件
-spin2k Fe3+_HS                      只打印朝上、朝下两个 &BS 块
-spin2k POSCAR Fe3+_HS --down 7-12   只写一种指定排法
+spin2k POSCAR Co4+_LS               默认：所有磁性原子同向，输出 spin_bs.inc（&BS 块 + MULTIPLICITY），坐标不改
+spin2k Fe3+_HS                      只打印 &BS 块
+spin2k POSCAR Co4+_LS --afm         需要时：spin_bs_afm/ 下写全部朝上 + 最多 5 种有上有下的排法
+spin2k POSCAR Fe3+_HS --down 7-12   已知排法时：只写这一种
 spin2k --list                       列出全部离子预设
 ```
 
-第一个参数是已存在的文件时视为结构文件，其后的参数都是离子预设（`Fe3+_HS`、`O2-`，或自定义 `Fe:3d=5/0,4s=0/0`）。
-每个输出文件：改名后的 `&COORD`（`SCALED .TRUE.`，标签 `Co_up`/`Co_down`）、每个标签一个 `&KIND`（只含 `ELEMENT` 和 `&BS`），头部注释给出 `MULTIPLICITY`。
-文件名描述排法本身：`all_up`、`layers_along_c_+-`、`111_layers_+-`，层内混合的用朝下原子编号 `down_2_4_6-7`。
+默认只需要一次计算：用户把 `&BS` 块放进自己的 `&KIND`，在 `&DFT` 里写 `UKS .TRUE.` 和 MULTIPLICITY，不动 `&COORD`。
+`--afm`/`--down` 的每个文件：改名后的 `&COORD`（`SCALED .TRUE.`，标签 `Co_up`/`Co_down`）、每个标签一个 `&KIND`（只含 `ELEMENT` 和 `&BS`），头部注释给出 `MULTIPLICITY`；文件名描述排法本身（`all_up`、`layers_along_c_+-`、`111_layers_+-`、`down_2_4_6-7`）。
 
-## 自动排法
+## 自动排法（仅 --afm）
 
-- 胞内磁性原子 ≤ 16：穷举一半朝上、一半朝下的全部排法；用晶体对称操作（及整体翻转）合并等价排法，按保持的对称操作数从多到少取前 `-n` 个（默认 5）。
+- 胞内磁性原子 ≤ 16：穷举一半朝上、一半朝下的全部排法；用晶体对称操作（及整体翻转）合并等价排法，按保持的对称操作数从多到少取前 5 个。
 - 超过 16：沿 a、b、c 及 (110)、(101)、(011)、(111) 型面分层，`+ -`、`+ + - -` 交替，同样按对称性去重、排序。
 - 只能得到在所给晶胞内周期性成立的排法；需要更大磁胞的基态（如 NiO 的 (111) 交替）须用户给更大的胞。
 

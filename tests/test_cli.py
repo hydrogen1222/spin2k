@@ -61,12 +61,24 @@ def test_unknown_preset_suggests() -> None:
     assert "Fe3+_HS" in res.output
 
 
-def test_manual_down(hematite: Path, tmp_path: Path) -> None:
-    res = _run(hematite, "Fe3+_HS", "O2-", "--down", "7-12", "-o", tmp_path)
+def test_default_all_up(hematite: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = _run(hematite, "Fe3+_HS", "O2-")
     assert res.exit_code == 0, res.output
-    files = list(tmp_path.glob("*.inc"))
-    assert [f.name for f in files] == ["down_7-12.inc"]
-    text = files[0].read_text()
+    text = (tmp_path / "spin_bs.inc").read_text()
+    assert "MULTIPLICITY 61" in text
+    assert "! &KIND Fe" in text and "! &KIND O" in text
+    assert "NEL +4 -2" in text and "NEL -6 -2" in text
+    assert "\n&COORD" not in text  # coordinates stay as they are
+    assert _balanced(text)
+    assert list(tmp_path.glob("*.inc")) == [tmp_path / "spin_bs.inc"]
+
+
+def test_manual_down(hematite: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = _run(hematite, "Fe3+_HS", "O2-", "--down", "7-12")
+    assert res.exit_code == 0, res.output
+    text = (tmp_path / "spin_bs.inc").read_text()
     assert "MULTIPLICITY 1" in text
     assert text.count("Fe_up ") == 6 and text.count("Fe_down ") == 6
     assert "&KIND Fe_up" in text and "&KIND Fe_down" in text and "&KIND O" in text
@@ -74,21 +86,22 @@ def test_manual_down(hematite: Path, tmp_path: Path) -> None:
     assert _balanced(text)
 
 
-def test_automatic_arrangements(hematite: Path, tmp_path: Path) -> None:
-    res = _run(hematite, "Fe3+_HS", "-o", tmp_path)
+def test_afm_arrangements(hematite: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = _run(hematite, "Fe3+_HS", "--afm")
     assert res.exit_code == 0, res.output
-    files = sorted(tmp_path.glob("*.inc"))
+    files = sorted((tmp_path / "spin_bs_afm").glob("*.inc"))
     assert len(files) == 6  # all up + 5 up/down arrangements
-    assert "MULTIPLICITY 61" in (tmp_path / "all_up.inc").read_text()
     # the known hematite ground state: each Fe layer one spin, alternating along c
     assert "layers along c: + - + - + -" in res.output
     assert all(_balanced(f.read_text()) for f in files)
 
 
-def test_custom_occupation(hematite: Path, tmp_path: Path) -> None:
-    res = _run(hematite, "Fe:3d=5/0,4s=0/0", "-n", "0", "-o", tmp_path)
+def test_custom_occupation(hematite: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = _run(hematite, "Fe:3d=5/0,4s=0/0")
     assert res.exit_code == 0, res.output
-    assert "NEL +4 -2" in (tmp_path / "all_up.inc").read_text()
+    assert "NEL +4 -2" in (tmp_path / "spin_bs.inc").read_text()
 
 
 @pytest.mark.parametrize(
@@ -101,8 +114,9 @@ def test_custom_occupation(hematite: Path, tmp_path: Path) -> None:
         ([], "Give the ion after the structure"),
     ],
 )
-def test_errors(hematite: Path, tmp_path: Path, args: list[str], message: str) -> None:
-    res = _run(hematite, *args, "-o", tmp_path / "x")
+def test_errors(hematite: Path, tmp_path: Path, monkeypatch, args: list[str], message: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    res = _run(hematite, *args)
     assert res.exit_code == 1
     assert message in " ".join(res.output.split())
 
@@ -110,4 +124,4 @@ def test_errors(hematite: Path, tmp_path: Path, args: list[str], message: str) -
 def test_down_needs_structure() -> None:
     res = _run("Fe3+_HS", "--down", "1")
     assert res.exit_code == 1
-    assert "needs a structure file" in res.output
+    assert "need a structure file" in res.output

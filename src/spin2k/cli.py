@@ -1,8 +1,8 @@
 """spin2k: CP2K &BS initial-guess blocks.
 
-spin2k Fe3+_HS                     print the &BS blocks
-spin2k POSCAR Fe3+_HS              spin_bs/: all-up + several up/down arrangements
-spin2k POSCAR Fe3+_HS --down 7-12  only the arrangement with Fe 7-12 down
+spin2k POSCAR Fe3+_HS              spin_bs.inc: &BS block + MULTIPLICITY, all spins up
+spin2k Fe3+_HS                     just print the &BS block
+spin2k POSCAR Fe3+_HS --afm        spin_bs_afm/: also antiferromagnetic arrangements
 spin2k --list                      show all ion presets
 """
 
@@ -130,10 +130,25 @@ def print_blocks(presets: list[IonPreset]) -> None:
             typer.echo("\n".join(render_bs(preset, spin)))
 
 
-def write_structure(
-    structure_file: Path, presets: list[IonPreset], down: str, out_dir: Path, number: int
-) -> None:
-    """Write one &COORD/&KIND file per spin arrangement into out_dir."""
+def _ferromagnetic_text(structure_file: Path, by_element: dict[str, IonPreset], elements) -> str:
+    """Default output: every magnetic atom spin up; only &BS blocks and MULTIPLICITY."""
+    spins = [(p, 1) for el in elements if (p := by_element.get(el)) and p.true_unpaired]
+    counts = ", ".join(
+        f"{elements.count(el)} {el}" for el, p in by_element.items() if p.true_unpaired
+    )
+    lines = [
+        f"! spin2k: {structure_file.name}, all magnetic atoms spin up ({counts})",
+        f"! In &DFT set:  UKS .TRUE.   MULTIPLICITY {multiplicity(spins)}"
+        "   (keep SCF_GUESS ATOMIC)",
+        "! Put each &BS block inside your own &KIND of that element. &COORD is unchanged.",
+    ]
+    for element, preset in by_element.items():
+        lines += ["", f"! &KIND {element}  ({preset.name})", *render_bs(preset, 1)]
+    return "\n".join(lines) + "\n"
+
+
+def write_structure(structure_file: Path, presets: list[IonPreset], down: str, afm: bool) -> None:
+    """Default: one spin_bs.inc with all spins up. --afm / --down: up/down arrangements."""
     from pymatgen.core import Structure
 
     by_element: dict[str, IonPreset] = {}
@@ -154,6 +169,12 @@ def write_structure(
         raise ValueError(f"{', '.join(sorted(absent))} not found in {structure_file}.")
     mag_idx = [i for i, el in enumerate(elements, start=1) if el in magnetic]
 
+    if not down and not afm:
+        text = _ferromagnetic_text(structure_file, by_element, elements)
+        Path("spin_bs.inc").write_text(text, encoding="utf-8")
+        typer.echo(text + "\nWrote spin_bs.inc")
+        return
+
     if down:
         down_idx = parse_indices(down)
         for i in down_idx:
@@ -162,26 +183,26 @@ def write_structure(
             if elements[i - 1] not in magnetic:
                 raise ValueError(f"Atom {i} is {elements[i - 1]}, not a magnetic ion.")
         arrangements = [np.array([-1 if i in down_idx else 1 for i in mag_idx])]
+        out_dir = Path(".")
     else:
-        arrangements = candidate_orderings(structure, mag_idx, limit=number)
+        arrangements = candidate_orderings(structure, mag_idx, limit=5)
+        out_dir = Path("spin_bs_afm")
+        out_dir.mkdir(exist_ok=True)
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     frac = np.array([structure[i - 1].frac_coords for i in mag_idx])
     rows = []
     for pattern in arrangements:
         spins = dict(zip(mag_idx, pattern.tolist(), strict=True))
         down_atoms = [i for i, s in spins.items() if s < 0]
         description = describe(frac, pattern)
-        name = file_stem(description, down_atoms) + ".inc"
+        name = "spin_bs.inc" if down else file_stem(description, down_atoms) + ".inc"
         text, mult = build_bs_input(structure, by_element, spins, structure_file.name)
         (out_dir / name).write_text(text, encoding="utf-8")
         rows.append((str(out_dir / name), f"MULTIPLICITY {mult}", description))
     width = max(len(r[0]) for r in rows)
     for path, mult, text in rows:
         typer.echo(f"{path:<{width}}   {mult:<16} {text}")
-    typer.echo("In each file, every magnetic atom in &COORD is labelled _up or _down.")
-    if len(rows) > 1:
-        typer.echo("Compute each file and compare energies; the lowest is the ground state.")
+    typer.echo("Spin-up / spin-down atoms are renamed in &COORD (e.g. Co_up / Co_down).")
 
 
 @app.command()
@@ -194,20 +215,19 @@ def main(
             show_default=False,
         ),
     ] = None,
+    afm: Annotated[
+        bool,
+        typer.Option("--afm", help="Also write antiferromagnetic arrangements to spin_bs_afm/."),
+    ] = False,
     down: Annotated[
-        str,
-        typer.Option("--down", help="Only this arrangement: these atoms down, e.g. '7-12'."),
+        str, typer.Option("--down", help="One chosen arrangement: these atoms down, e.g. '7-12'.")
     ] = "",
-    number: Annotated[
-        int, typer.Option("--number", "-n", help="How many up/down arrangements to write.")
-    ] = 5,
-    out: Annotated[Path, typer.Option("--out", "-o", help="Output folder.")] = Path("spin_bs"),
     show_list: Annotated[bool, typer.Option("--list", help="Show all ion presets.")] = False,
 ) -> None:
     """CP2K &BS initial guess.
 
-    spin2k Fe3+_HS: print the &BS blocks.
-    spin2k POSCAR Fe3+_HS: write all-up and several up/down arrangements to spin_bs/.
+    spin2k POSCAR Fe3+_HS: write spin_bs.inc (&BS block + MULTIPLICITY, all spins up).
+    spin2k Fe3+_HS: just print the &BS block.
     """
     if show_list:
         print_presets()
@@ -217,10 +237,10 @@ def main(
         if args and Path(args[0]).is_file():
             if len(args) < 2:
                 raise ValueError("Give the ion after the structure, e.g. spin2k POSCAR Fe3+_HS")
-            write_structure(Path(args[0]), [parse_ion(t) for t in args[1:]], down, out, number)
+            write_structure(Path(args[0]), [parse_ion(t) for t in args[1:]], down, afm)
         elif args:
-            if down:
-                raise ValueError(f"--down needs a structure file; '{args[0]}' is not a file.")
+            if down or afm:
+                raise ValueError(f"--down/--afm need a structure file; '{args[0]}' is not a file.")
             print_blocks([parse_ion(t) for t in args])
         else:
             raise ValueError("Nothing to do. Try: spin2k Fe3+_HS   or   spin2k --list")
