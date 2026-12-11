@@ -82,8 +82,7 @@ def format_subshell(subshell: Subshell) -> str:
 def format_neutral_config(shells: dict[Subshell, int]) -> str:
     """Format a neutral valence shell dict as e.g. '3d6 4s2'."""
     return " ".join(
-        f"{format_subshell(sh)}{occ}"
-        for sh, occ in sorted(shells.items(), key=lambda kv: kv[0])
+        f"{format_subshell(sh)}{occ}" for sh, occ in sorted(shells.items(), key=lambda kv: kv[0])
     )
 
 
@@ -258,9 +257,7 @@ _PRESET_LIST: list[IonPreset] = [
 ]
 
 ION_PRESETS: dict[str, IonPreset] = {preset.name: preset for preset in _PRESET_LIST}
-_ION_PRESETS_LOWER: dict[str, IonPreset] = {
-    preset.name.lower(): preset for preset in _PRESET_LIST
-}
+_ION_PRESETS_LOWER: dict[str, IonPreset] = {preset.name.lower(): preset for preset in _PRESET_LIST}
 
 _SHELL_ENTRY_RE = re.compile(r"^(\d+)\s*([spdfSPDF])\s*=\s*(\d+)\s*/\s*(\d+)$")
 

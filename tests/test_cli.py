@@ -61,11 +61,12 @@ def test_unknown_preset_suggests() -> None:
     assert "Fe3+_HS" in res.output
 
 
-def test_afm(hematite: Path, tmp_path: Path) -> None:
-    out = tmp_path / "afm.inc"
-    res = _run(hematite, "Fe3+_HS", "O2-", "--down", "7-12", "-o", out)
+def test_manual_down(hematite: Path, tmp_path: Path) -> None:
+    res = _run(hematite, "Fe3+_HS", "O2-", "--down", "7-12", "-o", tmp_path)
     assert res.exit_code == 0, res.output
-    text = out.read_text()
+    files = list(tmp_path.glob("*.inc"))
+    assert [f.name for f in files] == ["down_7-12.inc"]
+    text = files[0].read_text()
     assert "MULTIPLICITY 1" in text
     assert text.count("Fe_up ") == 6 and text.count("Fe_down ") == 6
     assert "&KIND Fe_up" in text and "&KIND Fe_down" in text and "&KIND O" in text
@@ -73,19 +74,21 @@ def test_afm(hematite: Path, tmp_path: Path) -> None:
     assert _balanced(text)
 
 
-def test_fm_without_down(hematite: Path, tmp_path: Path) -> None:
-    out = tmp_path / "fm.inc"
-    res = _run(hematite, "Fe3+_HS", "-o", out)
+def test_automatic_arrangements(hematite: Path, tmp_path: Path) -> None:
+    res = _run(hematite, "Fe3+_HS", "-o", tmp_path)
     assert res.exit_code == 0, res.output
-    text = out.read_text()
-    assert "MULTIPLICITY 61" in text and "&KIND Fe_down" not in text
+    files = sorted(tmp_path.glob("*.inc"))
+    assert len(files) == 6  # all up + 5 up/down arrangements
+    assert "MULTIPLICITY 61" in (tmp_path / "all_up.inc").read_text()
+    # the known hematite ground state: each Fe layer one spin, alternating along c
+    assert "layers along c: + - + - + -" in res.output
+    assert all(_balanced(f.read_text()) for f in files)
 
 
 def test_custom_occupation(hematite: Path, tmp_path: Path) -> None:
-    out = tmp_path / "custom.inc"
-    res = _run(hematite, "Fe:3d=5/0,4s=0/0", "-o", out)
+    res = _run(hematite, "Fe:3d=5/0,4s=0/0", "-n", "0", "-o", tmp_path)
     assert res.exit_code == 0, res.output
-    assert "NEL +4 -2" in out.read_text()
+    assert "NEL +4 -2" in (tmp_path / "all_up.inc").read_text()
 
 
 @pytest.mark.parametrize(
