@@ -1,77 +1,113 @@
-"""CLI integration tests using Typer's CliRunner."""
+"""End-to-end CLI tests on hematite (12 Fe, 18 O)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from pymatgen.core import Lattice, Structure
 from typer.testing import CliRunner
 
-from spin2k.cli import app
+from spin2k.cli import app, parse_indices
 
 runner = CliRunner()
 
 
-def test_cli_list_ions_and_calc_bs() -> None:
-    res_list = runner.invoke(app, ["list-ions"])
-    assert res_list.exit_code == 0
-    assert "Fe3+_HS" in res_list.stdout
-    assert "O2-" in res_list.stdout
-    assert "Cr3+" in res_list.stdout
-    assert "Cap" not in res_list.stdout
-
-    res_fe = runner.invoke(app, ["calc-bs", "Fe3+_HS", "--both"])
-    assert res_fe.exit_code == 0
-    assert "NEL +4 -2" in res_fe.stdout
-    assert "NEL -6 -2" in res_fe.stdout
-    assert "N 3 4" in res_fe.stdout
-
-    res_custom = runner.invoke(app, ["calc-bs", "--custom", "Mn:3d=5/0,4s=0/0"])
-    assert res_custom.exit_code == 0
-    assert "NEL +5 -2" in res_custom.stdout
-    assert "NEL -5 -2" in res_custom.stdout
-
-
-def test_cli_inspect_and_generate(tmp_path: Path) -> None:
-    lat = Lattice.hexagonal(5.035, 13.747)
+@pytest.fixture()
+def hematite(tmp_path: Path) -> Path:
     struct = Structure.from_spacegroup(
-        "R-3c",
-        lat,
-        ["Fe", "O"],
-        [[0.0, 0.0, 0.3553], [0.3059, 0.0, 0.25]],
+        "R-3c", Lattice.hexagonal(5.035, 13.747), ["Fe", "O"], [[0, 0, 0.3553], [0.3059, 0, 0.25]]
     )
-    cif_path = tmp_path / "Fe2O3.cif"
-    struct.to(filename=str(cif_path))
+    path = tmp_path / "POSCAR"
+    struct.to(filename=str(path), fmt="poscar")
+    return path
 
-    res_inspect = runner.invoke(
-        app, ["inspect", str(cif_path), "--element", "Fe", "--sort-axis", "c"]
-    )
-    assert res_inspect.exit_code == 0
-    assert "Fe" in res_inspect.stdout
-    assert "Layer (c)" in res_inspect.stdout
 
-    out_dir = tmp_path / "runs_mag"
-    res_gen = runner.invoke(
-        app,
-        [
-            "generate",
-            str(cif_path),
-            "--ion",
-            "Fe=Fe3+_HS",
-            "--strategy",
-            "enumerate",
-            "--mode",
-            "mag",
-            "--max-orderings",
-            "3",
-            "--out",
-            str(out_dir),
-        ],
-    )
-    assert res_gen.exit_code == 0
-    assert "FM" in res_gen.stdout
-    assert "AFM_1" in res_gen.stdout
-    assert (out_dir / "FM" / "dft_spin.inc").exists()
-    assert (out_dir / "AFM_1" / "subsys_spin.inc").exists()
-    fm_subsys = (out_dir / "FM" / "subsys_spin.inc").read_text(encoding="utf-8")
-    assert "MAGNETIZATION +5" in fm_subsys
+def _run(*args: str):
+    return runner.invoke(app, [str(a) for a in args])
+
+
+def _balanced(text: str) -> bool:
+    stack: list[str] = []
+    for line in text.splitlines():
+        tokens = line.split("!")[0].upper().split()
+        if not tokens or not tokens[0].startswith("&"):
+            continue
+        if tokens[0] == "&END":
+            if not stack or (len(tokens) > 1 and tokens[-1] != stack.pop()):
+                return False
+        else:
+            stack.append(tokens[0][1:])
+    return not stack
+
+
+def test_parse_indices() -> None:
+    assert parse_indices("1,3,5,28-30") == [1, 3, 5, 28, 29, 30]
+    with pytest.raises(ValueError):
+        parse_indices("1,1")
+
+
+def test_print_blocks_and_list() -> None:
+    res = _run("Fe3+_HS")
+    assert res.exit_code == 0
+    assert res.stdout.count("&END BETA") == 2
+    assert "NEL +4 -2" in res.stdout and "NEL -6 -2" in res.stdout
+    assert _run("--list").exit_code == 0
+
+
+def test_unknown_preset_suggests() -> None:
+    res = _run("Fe3+")
+    assert res.exit_code == 1
+    assert "Fe3+_HS" in res.output
+
+
+def test_manual_down(hematite: Path, tmp_path: Path) -> None:
+    res = _run(hematite, "Fe3+_HS", "O2-", "--down", "7-12", "-o", tmp_path)
+    assert res.exit_code == 0, res.output
+    files = list(tmp_path.glob("*.inc"))
+    assert [f.name for f in files] == ["down_7-12.inc"]
+    text = files[0].read_text()
+    assert "MULTIPLICITY 1" in text
+    assert text.count("Fe_up ") == 6 and text.count("Fe_down ") == 6
+    assert "&KIND Fe_up" in text and "&KIND Fe_down" in text and "&KIND O" in text
+    assert "SCALED .TRUE." in text
+    assert _balanced(text)
+
+
+def test_automatic_arrangements(hematite: Path, tmp_path: Path) -> None:
+    res = _run(hematite, "Fe3+_HS", "-o", tmp_path)
+    assert res.exit_code == 0, res.output
+    files = sorted(tmp_path.glob("*.inc"))
+    assert len(files) == 6  # all up + 5 up/down arrangements
+    assert "MULTIPLICITY 61" in (tmp_path / "all_up.inc").read_text()
+    # the known hematite ground state: each Fe layer one spin, alternating along c
+    assert "layers along c: + - + - + -" in res.output
+    assert all(_balanced(f.read_text()) for f in files)
+
+
+def test_custom_occupation(hematite: Path, tmp_path: Path) -> None:
+    res = _run(hematite, "Fe:3d=5/0,4s=0/0", "-n", "0", "-o", tmp_path)
+    assert res.exit_code == 0, res.output
+    assert "NEL +4 -2" in (tmp_path / "all_up.inc").read_text()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["Fe3+_HS", "--down", "13"], "not a magnetic ion"),
+        (["Fe3+_HS", "--down", "31"], "does not exist"),
+        (["Fe3+_HS", "Fe2+_HS"], "Two presets for Fe"),
+        (["O2-"], "Give a magnetic ion"),
+        ([], "Give the ion after the structure"),
+    ],
+)
+def test_errors(hematite: Path, tmp_path: Path, args: list[str], message: str) -> None:
+    res = _run(hematite, *args, "-o", tmp_path / "x")
+    assert res.exit_code == 1
+    assert message in " ".join(res.output.split())
+
+
+def test_down_needs_structure() -> None:
+    res = _run("Fe3+_HS", "--down", "1")
+    assert res.exit_code == 1
+    assert "needs a structure file" in res.output

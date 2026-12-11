@@ -1,134 +1,76 @@
 # spin2k
 
-**spin2k** is a lightweight Python CLI tool for generating initial magnetization (`MAGNETIZATION`) and broken-symmetry (`&BS`) guesses for spin-polarized (`UKS`) calculations in **CP2K**.
+A small script that writes CP2K `&BS` initial guesses for magnetic crystals.
 
-It replaces manual periodic-table electron counting, ferromagnetic/antiferromagnetic sublattice splitting, atom-index lookup across CIF/POSCAR files, and error-prone `&BS` `NEL` arithmetic.
-
-## Features
-
-- **Automatic Magnetic Sublattice Splitting** (`enumerate`, `fm`, `axis-layers`, `indices`)
-  - Uses `pymatgen.analysis.magnetism.MagneticStructureEnumerator` when available; otherwise uses a built-in symmetry-aware candidate generator. Generated orderings are starting guesses, not an exhaustive list or a prediction of the magnetic ground state.
-  - Periodic boundary wrap-around layer clustering along `a`/`b`/`c` (`axis-layers`).
-  - 1-based (GaussView/VESTA/Multiwfn-aligned) or 0-based explicit atom index selection with range syntax (`1,3,5,28-30`).
-- **Dual CP2K Guess Modes**
-  - `MAGNETIZATION` mode (`--mode mag`, default): uses the signed spin-only value from the selected ion preset (e.g., high-spin $\text{Fe}^{3+}$ gives $\pm 5$) as CP2K's atomic initial-guess polarization. No neutral-atom cap is applied.
-  - `&BS` mode (`--mode bs`): exact integer `NEL` calculation from ground-state neutral reference configurations (including anomalous ground states like $\text{Cr}$ $3d^5 4s^1$ and $\text{Cu}$ $3d^{10} 4s^1$), built-in self-check identity $(N_{\text{neutral}} + \text{NEL})/2 = N_{\text{target}}$, plus optional closed-shell ligand `&BS` blocks (`O2-`, `S2-`, `F-`, `Cl-`, `N3-`, etc.).
-- **Physics & Syntax Guardrails**
-  - Enforces strict mutual exclusivity between `MAGNETIZATION` and `&BS` within every `&KIND`.
-  - Computes global `MULTIPLICITY` from the signed spin assignments in the selected ion presets.
-  - Always emits `UKS .TRUE.` when magnetic atoms are present, including antiferromagnetic open-shell singlets (`MULTIPLICITY 1`).
-  - Always emits `ELEMENT <El>` inside every renamed `&KIND` block and checks consistency with `&COORD`.
-- **Modular Output**: `@INCLUDE`-ready CP2K fragments (`dft_spin.inc` / `subsys_spin.inc`), template injection (`--template`), and detailed `summary.json` / `summary.md` reports.
-
-## CP2K initial-guess behavior
-
-Both `MAGNETIZATION` and `&BS` configure CP2K's **atomic initial guess**. They do not constrain the converged local magnetic moments. The generated settings therefore require `SCF_GUESS ATOMIC` (the CP2K default). If a template selects another guess, spin2k prints a warning; with `SCF_GUESS RESTART`, the atomic guess is used only when no restart guess is available.
-
-CP2K defines `MAGNETIZATION M` as adding `M/2` alpha electrons and removing `M/2` beta electrons from the atomic guess. Built-in presets use `direction × true_unpaired` as a convenient spin-only starting value. The value is not capped by a neutral-atom Hund-rule maximum.
-
-For `&BS`, spin2k calculates the `NEL` changes from the neutral valence-shell reference configuration shown in `list-ions` and the generated summary. Check that this reference is consistent with the atomic configuration used by the selected CP2K pseudopotential / `ELEC_CONF`.
-
-## Installation
-
-Using [`uv`](https://docs.astral.sh/uv/):
+## Install
 
 ```bash
 git clone https://github.com/hydrogen1222/spin2k.git
 cd spin2k
-uv sync
-```
-
-Run directly via `uv run spin2k ...`, or install globally as a CLI tool:
-
-```bash
 uv tool install .
-spin2k --help
 ```
 
-## Quick Start
+## Usage
 
-### 1. List Built-in Ion & Ligand Presets
+Give the structure and the magnetic ion:
 
 ```bash
-uv run spin2k list-ions
-uv run spin2k list-ions --element Fe
+spin2k POSCAR Co4+_LS
 ```
 
-### 2. Terminal `&BS` Calculator (No Structure File Needed)
+spin2k writes one CP2K input fragment per spin arrangement into `spin_bs/`: one with all spins up, and a few with some up and some down. You don't pick atom numbers.
 
-```bash
-# Built-in high-spin Fe3+ (both spin-up and spin-down)
-uv run spin2k calc-bs Fe3+_HS --both
-
-# Closed-shell oxide ligand
-uv run spin2k calc-bs O2-
-
-# Custom orbital occupation
-uv run spin2k calc-bs --custom "Mn:3d=5/0,4s=0/0"
+```
+spin_bs/all_up.inc              MULTIPLICITY 9   all up (ferromagnetic)
+spin_bs/layers_along_c_+-.inc   MULTIPLICITY 1   layers along c: + -
+spin_bs/layers_along_a_+-.inc   MULTIPLICITY 1   layers along a: + -
+spin_bs/101_layers_+-.inc       MULTIPLICITY 1   (101) layers: + -
+...
 ```
 
-### 3. Inspect Atomic Indices & Layering
+Run a CP2K calculation for each file and compare the energies; the lowest one is the ground state.
+
+Other commands:
 
 ```bash
-uv run spin2k inspect Fe2O3_Hematite.cif --element Fe --sort-axis c
+spin2k Fe3+_HS                      # just print the &BS block
+spin2k --list                       # all ion presets
+spin2k POSCAR Ni2+ Mn4+             # more than one magnetic element
+spin2k POSCAR Fe3+_HS O2-           # also give O a closed-shell guess
+spin2k POSCAR Fe3+_HS --down 7-12   # one specific arrangement: atoms 7-12 down
+spin2k POSCAR Fe3+_HS -n 10         # write 10 up/down arrangements instead of 5
 ```
 
-### 4. Generate CP2K Inputs
+Preset names are the ion plus its spin state: `Fe3+_HS` is high-spin Fe³⁺, `Co4+_LS` is low-spin Co⁴⁺. If you type an unknown name such as `spin2k Co4+`, it lists the Co presets.
+
+## How the arrangements are chosen
+
+- **Up to 16 magnetic atoms in the cell.** Every half-up / half-down arrangement is tried. Arrangements that become identical under a symmetry operation of the crystal (or under flipping all spins) are counted once, and the most symmetric ones are kept.
+- **More than 16.** Layers of magnetic atoms (along a, b, c and the (110)/(111)-type planes) alternate `+ -` or `+ + - -`.
+
+Only arrangements that fit in the cell you give are possible. Some ground states need a bigger cell: NiO's alternating (111) layers need a 2×2×2 conventional cell.
+
+## Putting a file into CP2K
+
+Each `.inc` file starts with the `MULTIPLICITY`, then has `&COORD` with the magnetic atoms renamed `Co_up` / `Co_down`, and one `&KIND` per name.
+
+1. In `&DFT`, set `UKS .TRUE.` and that `MULTIPLICITY`.
+2. Replace your `&COORD` with the one in the file. It uses fractional coordinates, so keep the `&CELL` of the same structure.
+3. Replace your `&KIND Co` with `&KIND Co_up` and `&KIND Co_down`, copying your `BASIS_SET` / `POTENTIAL` lines into both.
+
+## How NEL is computed
+
+For each subshell, CP2K builds the α (or β) guess from `(N_neutral + NEL) / 2` electrons. To place `N` electrons there, spin2k writes `NEL = 2N − N_neutral`, using the neutral atom's configuration (Fe: 3d⁶4s²). Spin-down atoms swap α and β.
+
+The neutral configurations match CP2K's `GTH_POTENTIALS`. Two differ in `POTENTIAL_UZH`: Cr q14 is 3d⁴4s² and Cu q11 is 3d⁹4s², so edit those `NEL` values by hand.
+
+## Development
 
 ```bash
-# 1. Enumerate FM / AFM orderings using MAGNETIZATION mode (recommended default)
-uv run spin2k generate Fe2O3.cif \
-  --ion Fe=Fe3+_HS \
-  --strategy enumerate \
-  --mode mag \
-  --out ./runs_mag
-
-# 2. Broken Symmetry (&BS) mode with ligand O2- &BS and template injection
-uv run spin2k generate Fe2O3.cif \
-  --ion Fe=Fe3+_HS \
-  --ligand O=O2- \
-  --strategy enumerate \
-  --mode bs \
-  --template my_pbe.inp \
-  --basis Fe=DZVP-MOLOPT-SR-GTH,O=DZVP-MOLOPT-SR-GTH \
-  --potential Fe=GTH-PBE-q16,O=GTH-PBE-q6 \
-  --out ./runs_bs
-
-# 3. Layered antiferromagnet along c-axis (with PBC wrap-around merge)
-uv run spin2k generate Fe2O3.cif \
-  --ion Fe=Fe3+_HS \
-  --strategy axis-layers \
-  --axis c \
-  --pattern "+-" \
-  --mode mag
-
-# 4. Manual 1-based atom index selection
-uv run spin2k generate Fe2O3.cif \
-  --ion Fe=Fe3+_HS \
-  --strategy indices \
-  --up "1,3,5,7,9,11" \
-  --down "2,4,6,8,10,12" \
-  --mode bs \
-  --out ./afm_manual
-```
-
-### Template Placeholders
-
-When `--template my_pbe.inp` is passed, `spin2k` substitutes the following placeholders (preserving indentation):
-
-- `{{UKS}}` -> `UKS .TRUE.`
-- `{{MULTIPLICITY}}` -> `MULTIPLICITY <val>`
-- `{{CELL}}` -> `&CELL ... &END CELL`
-- `{{COORD}}` -> `&COORD ... &END COORD`
-- `{{KINDS}}` -> all `&KIND ... &END KIND` blocks
-
-## Development & Testing
-
-```bash
-uv run pytest -v
+uv run pytest
 uv run ruff check src tests
 ```
 
 ## License
 
-MIT License
+MIT

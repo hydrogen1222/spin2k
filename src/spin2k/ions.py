@@ -82,8 +82,7 @@ def format_subshell(subshell: Subshell) -> str:
 def format_neutral_config(shells: dict[Subshell, int]) -> str:
     """Format a neutral valence shell dict as e.g. '3d6 4s2'."""
     return " ".join(
-        f"{format_subshell(sh)}{occ}"
-        for sh, occ in sorted(shells.items(), key=lambda kv: kv[0])
+        f"{format_subshell(sh)}{occ}" for sh, occ in sorted(shells.items(), key=lambda kv: kv[0])
     )
 
 
@@ -233,9 +232,12 @@ _PRESET_LIST: list[IonPreset] = [
     _tm_3d_preset("Co2+_LS", "Co", +2, 4, 3, "LS d7", "Low-spin 3d7 (S=1/2)"),
     _tm_3d_preset("Co3+_HS", "Co", +3, 5, 1, "HS d6", "High-spin 3d6 (S=2)"),
     _tm_3d_preset("Co3+_LS", "Co", +3, 3, 3, "LS d6", "Low-spin 3d6 (S=0)"),
+    _tm_3d_preset("Co4+_LS", "Co", +4, 3, 2, "LS d5", "Low-spin 3d5 (S=1/2), e.g. CoO2"),
+    _tm_3d_preset("Co4+_HS", "Co", +4, 5, 0, "HS d5", "High-spin 3d5 (S=5/2)"),
     _tm_3d_preset("Ni2+", "Ni", +2, 5, 3, "d8", "3d8 (S=1)"),
     _tm_3d_preset("Ni3+_HS", "Ni", +3, 5, 2, "HS d7", "High-spin 3d7 (S=3/2)"),
     _tm_3d_preset("Ni3+_LS", "Ni", +3, 4, 3, "LS d7", "Low-spin 3d7 (S=1/2)"),
+    _tm_3d_preset("Ni4+_LS", "Ni", +4, 3, 3, "LS d6", "Low-spin 3d6 (S=0), e.g. NiO2"),
     _tm_3d_preset("Cu2+", "Cu", +2, 5, 4, "d9", "3d9 (S=1/2)"),
     _tm_3d_preset("Cu+", "Cu", +1, 5, 5, "d10", "Closed-shell 3d10 (S=0)"),
     # Common 4d transition metals
@@ -255,9 +257,7 @@ _PRESET_LIST: list[IonPreset] = [
 ]
 
 ION_PRESETS: dict[str, IonPreset] = {preset.name: preset for preset in _PRESET_LIST}
-_ION_PRESETS_LOWER: dict[str, IonPreset] = {
-    preset.name.lower(): preset for preset in _PRESET_LIST
-}
+_ION_PRESETS_LOWER: dict[str, IonPreset] = {preset.name.lower(): preset for preset in _PRESET_LIST}
 
 _SHELL_ENTRY_RE = re.compile(r"^(\d+)\s*([spdfSPDF])\s*=\s*(\d+)\s*/\s*(\d+)$")
 
@@ -278,7 +278,7 @@ def get_ion_preset(name: str) -> IonPreset:
         if preset_name.lower().startswith(lowered.rstrip("+-0123456789_"))
     ]
     hint = f" Did you mean one of: {', '.join(suggestions)}?" if suggestions else ""
-    raise KeyError(f"Unknown ion preset '{name}'.{hint} Run 'spin2k list-ions' to inspect presets.")
+    raise KeyError(f"Unknown ion preset '{name}'.{hint} Run 'spin2k --list' to see all presets.")
 
 
 def parse_custom_bs(spec: str) -> IonPreset:

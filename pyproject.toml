@@ -1,7 +1,7 @@
 [project]
 name = "spin2k"
 version = "0.1.0"
-description = "Automated spin-polarized (UKS) initial magnetization and &BS guess generator for CP2K"
+description = "Generate CP2K &BS initial-guess blocks for spin-polarized (UKS) calculations"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.scripts]
-spin2k = "spin2k.cli:main"
+spin2k = "spin2k.cli:run"
 
 [dependency-groups]
 dev = [
